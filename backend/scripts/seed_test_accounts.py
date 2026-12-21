@@ -8,6 +8,7 @@ remove these accounts before any real use.
 
 Accounts:
   responder / demo-responder-2026        (dashboard login)
+  john      / 1234                       (dashboard login)
   ana       / PIN 2580                   (student profile)
   ben       / PIN 3691                   (student profile)
 """
@@ -33,6 +34,12 @@ def test_accounts() -> list[dict[str, object]]:
             "role": "responder",
             "display_name": "Test Responder",
             "secret": responder_password,
+        },
+        {
+            "username": "john",
+            "role": "responder",
+            "display_name": "Test Responder John",
+            "secret": "1234",
         },
         {
             "username": "ana",

@@ -148,6 +148,7 @@ cd backend
 | Role | Username | Password / PIN | Profile |
 | --- | --- | --- | --- |
 | Responder | `responder` | `demo-responder-2026` (or your `RESPONDER_PASSWORD`) | Dashboard sign-in |
+| Responder | `john` | `1234` | Dashboard sign-in (test account) |
 | Student | `ana` | PIN `2580` | Grade 9 - Ana (demo), student ID 2026-00123 |
 | Student | `ben` | PIN `3691` | Grade 10 - Ben (demo), student ID 2026-00456 |
 
