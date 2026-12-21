@@ -193,9 +193,9 @@ configured or the network call fails, the error is logged and the incident is st
 
 ### Safety chat (`SOS Buddy`) - optional Gemini free tier
 
-Students can tap **Ask a Safety Question** on the home screen. The chat answers simple questions
-such as "Am I being bullied?", "What do I do if I am being followed?", and "Is there a nearby
-police station?".
+Students can tap **SOS Buddy** on the home screen. The chat answers simple questions such as
+"Am I being bullied?", "What do I do if I am being followed?", and "Is there a nearby police
+station?".
 
 - **Works without a key.** With no `GEMINI_API_KEY`, the server uses a short built-in safety guide
   for bullying, danger, being followed, and nearby-help questions.
@@ -239,9 +239,25 @@ bundle time.
 
 First run asks for a **PIN** (4–8 digits, chosen by the student), a **display label**, a **trusted
 contact**, the **campus security** number, and the **barangay/tanod desk** number. Everything is
-stored in `expo-secure-store` and can be edited later from **Settings**. The home screen always
-shows the 911, PNP 117, and SMS Trusted Contact shortcuts, and mentions the PNP text hotline
-0917-847-5757.
+stored in `expo-secure-store` and can be edited later from **Settings**.
+
+**Home and pages.** The Home screen puts the two SOS buttons first: **Silent SOS** and **Loud
+Alarm + SOS**. Below them is the test drill toggle and a **More help** row with three shortcut
+cards: **Call & Text** (911, PNP 117, campus security, barangay desk, and SMS to trusted contact),
+**SOS Buddy** (safety chat), and **Settings** (appearance, test account, profile, and contacts).
+Call and SMS buttons stay in view on the active SOS screen.
+
+**Appearance.** Open **Settings → Appearance** to change:
+
+- **Theme:** Light, Dark, or Match phone (follows the phone’s setting). `app.json` uses
+  `userInterfaceStyle: "automatic"` so system mode works on native builds.
+- **Text size:** Normal, Large, or Extra large. Every screen, button, input, and banner scales.
+- **Colors:** Standard (amber Silent SOS, red Loud Alarm), Red-green safe (blue Silent SOS, orange
+  Loud Alarm), or Blue-yellow safe (purple Silent SOS, rose Loud Alarm). The buttons also use
+  different words, so color is never the only signal.
+
+Changes apply at once and are saved on the phone in secure storage (browser localStorage on web).
+On first run, the theme follows the phone until it is changed in Settings.
 
 Dependencies are installed with `npx expo install` so versions match the Expo SDK:
 `expo-location`, `expo-audio` (not the deprecated `expo-av`), `expo-linking`, `expo-secure-store`,
@@ -345,7 +361,8 @@ numbers are restricted by RA 11055. Do not enter a PhilSys number in this protot
 9. Repeat with **Silent SOS** (no sound, no flashing, discreet "Sent" line). Stop the backend to see
    the offline behavior ("Offline - use Call/SMS fallback", queued points), then start it again and
    watch the queued points arrive.
-10. Tap **SMS Trusted Contact** to show the pre-filled SOS message with the OpenStreetMap link.
+10. Tap **Call & Text** on Home, then **SMS Trusted Contact**, to show the pre-filled SOS message with the OpenStreetMap link.
+11. Open **Settings → Appearance** and try Dark, Extra large, and Red-green safe. The colors and text size change at once. Reload the app to confirm they are saved.
 
 ## 8. Manual test checklist
 
@@ -379,11 +396,15 @@ numbers are restricted by RA 11055. Do not enter a PhilSys number in this protot
 - [ ] Every screen shows "NON-EMERGENCY DEMO SOFTWARE" at the top.
 - [ ] Test student account: on first-run setup (or in Settings), enter `ana` and PIN `2580`, tap **Sign in and load profile**. Home shows "Grade 9 - Ana (demo)" and Settings shows the loaded student ID and contact numbers. Wrong username or PIN shows a generic error.
 - [ ] First run requires a PIN of 4–8 digits, a label, matching PIN confirmation; invalid input shows errors.
+- [ ] Home layout: Silent SOS and Loud Alarm + SOS appear first, then the drill toggle, then the More help shortcuts (Call & Text, SOS Buddy, Settings).
+- [ ] Page separation: Call & Text opens a separate page with 911, PNP 117, campus security, barangay desk, and SMS buttons; Back returns home. SOS Buddy opens the chat page; Settings opens appearance and profile.
+- [ ] Appearance: in Settings, switch Theme to Light, Dark, and Match phone. Background, cards, borders, and text colors change at once. Switch Text size to Large and Extra large; text grows on every screen. Switch Colors to Red-green safe and Blue-yellow safe; Silent SOS and Loud Alarm buttons use the new colors and keep different words. Reload the app; the choices are saved.
+- [ ] Appearance accessibility: text and buttons stay readable and do not overlap at Extra large in light and dark modes. The NON-EMERGENCY DEMO SOFTWARE banner stays visible.
 - [ ] Settings can be reopened, edited, and saved; values survive an app restart.
-- [ ] Safety chat: tap **Ask a Safety Question** on Home. Suggested questions appear. Ask "Am I being bullied?" and check that a calm reply appears with the warning and privacy notices. With no `GEMINI_API_KEY`, the label says **SAFETY GUIDE**; with a key, **AI ANSWER**.
+- [ ] Safety chat: tap **SOS Buddy** on Home. Suggested questions appear. Ask "Am I being bullied?" and check that a calm reply appears with the warning and privacy notices. With no `GEMINI_API_KEY`, the label says **SAFETY GUIDE**; with a key, **AI ANSWER**.
 - [ ] Safety chat nearby: allow location and ask "Is there a nearby police station?". Nearby OpenStreetMap places show name, distance, and **Open in OSM**. With location denied, the chat still answers and tells the student to call 911 or use saved contacts.
 - [ ] Safety chat emergency: ask "Someone is following me with a knife, what do I do?". The reply is marked urgent, tells the student to call 911 and use SOS, and does not invent nearby places.
-- [ ] Safety chat never blocks Call/SMS: the Call 911, PNP 117, campus security, barangay, and SMS buttons work at the bottom of the chat screen.
+- [ ] Safety chat never blocks Call/SMS: tap **Call or text for help** at the bottom of the chat. The Call & Text page opens with 911, PNP 117, campus security, barangay, and SMS buttons. The same buttons stay on the active SOS screen.
 - [ ] Safety chat privacy: the question does not appear in `backend/sos.db` and the server log shows only `Chat answered: mode=... emergency=... nearby=...`, not the message text.
 - [ ] Cancel window: tapping Silent SOS or Loud Alarm shows a 3-second countdown with a **Cancel** button. Cancel returns to home; no siren and no server request happen. Letting it reach zero starts the SOS.
 - [ ] Silent SOS: permission prompt, discreet active screen, "Sent … ago" updates every 15 s, screen stays awake, no sound or flashing.
@@ -394,7 +415,7 @@ numbers are restricted by RA 11055. Do not enter a PhilSys number in this protot
 - [ ] Correct PIN stops breadcrumbs and the siren and returns to the home screen.
 - [ ] Denying location permission shows a clear message and the app stays usable for Call/SMS.
 - [ ] Backend stopped before SOS: "Offline - use Call/SMS fallback", points queued in memory, alarm still sounds; backend restarted: queued points are sent and the banner clears.
-- [ ] Manual handoff: Call 911, Call PNP 117, Call Campus Security, Call Barangay Desk open the dialer with the right number (missing numbers show a hint); SMS Trusted Contact opens the SMS app with the pre-filled message, coordinates, and map link.
+- [ ] Manual handoff (Call & Text page and active SOS screen): Call 911, Call PNP 117, Call Campus Security, Call Barangay Desk open the dialer with the right number (missing numbers show a hint); SMS Trusted Contact opens the SMS app with the pre-filled message, coordinates, and map link.
 - [ ] Optional ID: add a student ID in Settings; during the SOS tick the consent box and tap Attach ID. The active screen shows "ID attached ... Waiting for responder review".
 - [ ] Optional ID: the dashboard shows "ID pending review: student id (ending ....)"; press ID verified or Reject ID; the card updates to verified or rejected.
 - [ ] Rate limit: 5 starts per device in one minute are allowed; the 6th returns 429. A second device is not blocked.
@@ -496,6 +517,10 @@ Applied from the follow-up list:
   OpenStreetMap Overpass. Chat messages are not stored.
 - Test accounts in an `accounts` table (`scripts/seed_test_accounts.py`): responder login plus
   student sign-in on setup/settings that loads the demo profile (`POST /auth/student-login`).
+- Appearance themes: Light / Dark / Match phone, Normal / Large / Extra large text, and Standard /
+  Red-green safe / Blue-yellow safe colors, saved on the phone (`src/ThemeContext.tsx`,
+  `src/theme.ts`). Home puts the SOS buttons first and adds shortcut cards for Call & Text, SOS
+  Buddy, and Settings; call and SMS shortcuts moved to the new **Call & Text** page.
 
 Not applied in this version: real-device test build, responder acknowledgement and escalation,
  SOS before

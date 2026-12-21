@@ -2,7 +2,8 @@
 
 import { StyleSheet, TextInput, type StyleProp, type TextStyle } from "react-native";
 
-import { colors, spacing } from "../theme";
+import { useTheme, useThemedStyles } from "../ThemeContext";
+import { radius, spacing, type Theme } from "../theme";
 
 interface PinFieldProps {
   value: string;
@@ -23,12 +24,14 @@ export function PinField({
   editable = true,
   onSubmitEditing,
 }: PinFieldProps) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <TextInput
       value={value}
       onChangeText={(text) => onChangeText(text.replace(/[^0-9]/g, "").slice(0, 8))}
       placeholder={placeholder}
-      placeholderTextColor={colors.faint}
+      placeholderTextColor={theme.colors.faint}
       secureTextEntry
       keyboardType="number-pad"
       maxLength={8}
@@ -43,17 +46,18 @@ export function PinField({
   );
 }
 
-const styles = StyleSheet.create({
-  input: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.card,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 20,
-    letterSpacing: 4,
-    color: colors.text,
-    minHeight: 52,
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    input: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.border,
+      borderRadius: radius.md,
+      backgroundColor: theme.colors.card,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+      fontSize: theme.font(20),
+      letterSpacing: 4,
+      color: theme.colors.text,
+      minHeight: 52,
+    },
+  });

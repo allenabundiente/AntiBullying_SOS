@@ -5,7 +5,8 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ApiError, studentLogin } from "../api";
 import { PIN_PATTERN } from "../storage";
-import { colors, spacing } from "../theme";
+import { useTheme, useThemedStyles } from "../ThemeContext";
+import { radius, spacing, type Theme } from "../theme";
 import type { UserSettings } from "../types";
 import { BigButton } from "./BigButton";
 import { PinField } from "./PinField";
@@ -15,6 +16,8 @@ interface StudentAccountLoginProps {
 }
 
 export function StudentAccountLogin({ onSignedIn }: StudentAccountLoginProps) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [username, setUsername] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +74,7 @@ export function StudentAccountLogin({ onSignedIn }: StudentAccountLoginProps) {
           if (error) setError(null);
         }}
         placeholder="e.g. ana"
-        placeholderTextColor={colors.faint}
+        placeholderTextColor={theme.colors.faint}
         autoCapitalize="none"
         autoCorrect={false}
         maxLength={40}
@@ -114,52 +117,53 @@ export function StudentAccountLogin({ onSignedIn }: StudentAccountLoginProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: colors.text,
-    marginBottom: 2,
-  },
-  help: {
-    fontSize: 13,
-    color: colors.muted,
-    lineHeight: 18,
-    marginBottom: spacing.sm,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.muted,
-    marginTop: spacing.xs,
-    marginBottom: spacing.xs,
-  },
-  input: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.card,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    fontSize: 16,
-    color: colors.text,
-    minHeight: 48,
-  },
-  error: {
-    color: colors.errorText,
-    fontSize: 13,
-    fontWeight: "600",
-    marginTop: spacing.sm,
-  },
-  button: {
-    marginTop: spacing.md,
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: theme.colors.card,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+    },
+    title: {
+      fontSize: theme.font(16),
+      fontWeight: "800",
+      color: theme.colors.text,
+      marginBottom: 2,
+    },
+    help: {
+      fontSize: theme.font(13),
+      color: theme.colors.muted,
+      lineHeight: theme.font(18),
+      marginBottom: spacing.sm,
+    },
+    label: {
+      fontSize: theme.font(13),
+      fontWeight: "700",
+      color: theme.colors.muted,
+      marginTop: spacing.xs,
+      marginBottom: spacing.xs,
+    },
+    input: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.border,
+      borderRadius: radius.md,
+      backgroundColor: theme.colors.card,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      fontSize: theme.font(16),
+      color: theme.colors.text,
+      minHeight: 48,
+    },
+    error: {
+      color: theme.colors.errorText,
+      fontSize: theme.font(13),
+      fontWeight: "600",
+      marginTop: spacing.sm,
+    },
+    button: {
+      marginTop: spacing.md,
+    },
+  });

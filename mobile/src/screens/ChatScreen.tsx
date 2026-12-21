@@ -15,14 +15,16 @@ import {
 
 import { ApiError, askChat } from "../api";
 import { BigButton } from "../components/BigButton";
-import { HandoffSection } from "../components/HandoffSection";
+import { PageHeader } from "../components/PageHeader";
 import { getQuickPoint } from "../location";
-import { colors, spacing } from "../theme";
+import { useTheme, useThemedStyles } from "../ThemeContext";
+import { radius, spacing, type Theme } from "../theme";
 import type { NearbyPlace, UserSettings } from "../types";
 
 interface ChatScreenProps {
   settings: UserSettings;
   onClose: () => void;
+  onOpenContacts: () => void;
 }
 
 interface ChatMessage {
@@ -44,7 +46,9 @@ function formatDistance(meters: number): string {
   return meters < 1000 ? `${meters} m away` : `${(meters / 1000).toFixed(1)} km away`;
 }
 
-export function ChatScreen({ settings, onClose }: ChatScreenProps) {
+export function ChatScreen({ settings, onClose, onOpenContacts }: ChatScreenProps) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -119,21 +123,12 @@ export function ChatScreen({ settings, onClose }: ChatScreenProps) {
       keyboardShouldPersistTaps="handled"
       onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
     >
-      <View style={styles.headerRow}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Ask for help</Text>
-          <Text style={styles.subtitle}>SOS Buddy - school safety helper</Text>
-        </View>
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close chat and go back home"
-          hitSlop={10}
-          style={({ pressed }) => [styles.backButton, pressed ? styles.pressed : null]}
-        >
-          <Text style={styles.backButtonText}>Back</Text>
-        </Pressable>
-      </View>
+      <PageHeader
+        title="Ask for help"
+        subtitle="SOS Buddy - school safety helper"
+        onBack={onClose}
+        backLabel="Home"
+      />
 
       <View style={styles.noticeCard}>
         <Text style={styles.noticeTitle}>Not an emergency service</Text>
@@ -240,7 +235,7 @@ export function ChatScreen({ settings, onClose }: ChatScreenProps) {
             if (error) setError(null);
           }}
           placeholder="e.g. I feel unsafe walking home. What should I do?"
-          placeholderTextColor={colors.faint}
+          placeholderTextColor={theme.colors.faint}
           maxLength={500}
           multiline
           editable={!sending}
@@ -264,220 +259,200 @@ export function ChatScreen({ settings, onClose }: ChatScreenProps) {
         or use the buttons below.
       </Text>
 
-      <HandoffSection settings={settings} />
+      <BigButton
+        compact
+        variant="outline"
+        label="Call or text for help"
+        sublabel="Opens hotline and saved contact buttons"
+        accessibilityLabel="Open Call and Text shortcuts"
+        onPress={onOpenContacts}
+        disabled={sending}
+      />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xl * 2,
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: spacing.md,
-  },
-  headerText: {
-    flex: 1,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "900",
-    color: colors.text,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: colors.muted,
-    marginTop: 2,
-  },
-  backButton: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  backButtonText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.text,
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  noticeCard: {
-    backgroundColor: colors.warningBg,
-    borderRadius: 12,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-  },
-  noticeTitle: {
-    fontWeight: "800",
-    color: colors.warningText,
-    marginBottom: 2,
-  },
-  noticeText: {
-    fontSize: 13,
-    color: colors.warningText,
-    lineHeight: 18,
-  },
-  privacyText: {
-    fontSize: 12,
-    color: colors.warningText,
-    lineHeight: 17,
-    marginTop: spacing.xs,
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: colors.text,
-    marginBottom: spacing.sm,
-  },
-  chips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: colors.silent,
-    backgroundColor: colors.warningBg,
-  },
-  chipText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.warningText,
-  },
-  help: {
-    fontSize: 13,
-    color: colors.muted,
-    lineHeight: 18,
-    marginTop: spacing.md,
-  },
-  bubble: {
-    borderRadius: 14,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-    maxWidth: "100%",
-  },
-  userBubble: {
-    backgroundColor: colors.neutral,
-    alignSelf: "flex-end",
-  },
-  assistantBubble: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignSelf: "stretch",
-  },
-  emergencyBubble: {
-    backgroundColor: colors.errorBg,
-    borderColor: "#fca5a5",
-  },
-  sender: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.6,
-    color: colors.faint,
-    marginBottom: spacing.xs,
-  },
-  emergencyText: {
-    color: colors.errorText,
-  },
-  bubbleText: {
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.text,
-  },
-  userText: {
-    color: colors.white,
-  },
-  places: {
-    marginTop: spacing.md,
-    gap: spacing.sm,
-  },
-  placesTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: colors.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  placeCard: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: spacing.md,
-    backgroundColor: colors.background,
-  },
-  placeName: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: colors.text,
-  },
-  placeMeta: {
-    fontSize: 13,
-    color: colors.muted,
-    marginTop: 2,
-    lineHeight: 18,
-  },
-  placeLink: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.drill,
-    marginTop: spacing.xs,
-  },
-  placeNote: {
-    fontSize: 12,
-    color: colors.faint,
-    lineHeight: 17,
-  },
-  sending: {
-    fontSize: 14,
-    color: colors.muted,
-    fontStyle: "italic",
-    marginBottom: spacing.sm,
-  },
-  error: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.errorText,
-    marginBottom: spacing.sm,
-  },
-  input: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.card,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 16,
-    color: colors.text,
-    minHeight: 76,
-    textAlignVertical: "top",
-  },
-  sendButton: {
-    marginTop: spacing.md,
-  },
-  disclaimer: {
-    fontSize: 12,
-    color: colors.faint,
-    textAlign: "center",
-    lineHeight: 17,
-    marginBottom: spacing.xs,
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    content: {
+      padding: spacing.lg,
+      paddingBottom: spacing.xl * 2,
+    },
+    pressed: {
+      opacity: 0.75,
+    },
+    noticeCard: {
+      backgroundColor: theme.colors.warningBg,
+      borderWidth: 1,
+      borderColor: theme.colors.warningBorder,
+      borderRadius: radius.md,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+    },
+    noticeTitle: {
+      fontWeight: "800",
+      color: theme.colors.warningText,
+      marginBottom: 2,
+    },
+    noticeText: {
+      fontSize: theme.font(13),
+      color: theme.colors.warningText,
+      lineHeight: theme.font(18),
+    },
+    privacyText: {
+      fontSize: theme.font(12),
+      color: theme.colors.warningText,
+      lineHeight: theme.font(17),
+      marginTop: spacing.xs,
+    },
+    card: {
+      backgroundColor: theme.colors.card,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      padding: spacing.lg,
+      marginBottom: spacing.md,
+    },
+    sectionTitle: {
+      fontSize: theme.font(16),
+      fontWeight: "800",
+      color: theme.colors.text,
+      marginBottom: spacing.sm,
+    },
+    chips: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
+    },
+    chip: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1.5,
+      borderColor: theme.colors.silent,
+      backgroundColor: theme.colors.warningBg,
+    },
+    chipText: {
+      fontSize: theme.font(14),
+      fontWeight: "700",
+      color: theme.colors.warningText,
+    },
+    help: {
+      fontSize: theme.font(13),
+      color: theme.colors.muted,
+      lineHeight: theme.font(18),
+      marginTop: spacing.md,
+    },
+    bubble: {
+      borderRadius: radius.md,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+      maxWidth: "100%",
+    },
+    userBubble: {
+      backgroundColor: theme.colors.neutral,
+      alignSelf: "flex-end",
+    },
+    assistantBubble: {
+      backgroundColor: theme.colors.card,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      alignSelf: "stretch",
+    },
+    emergencyBubble: {
+      backgroundColor: theme.colors.errorBg,
+      borderColor: theme.colors.errorBorder,
+    },
+    sender: {
+      fontSize: theme.font(11),
+      fontWeight: "800",
+      letterSpacing: 0.6,
+      color: theme.colors.faint,
+      marginBottom: spacing.xs,
+    },
+    emergencyText: {
+      color: theme.colors.errorText,
+    },
+    bubbleText: {
+      fontSize: theme.font(15),
+      lineHeight: theme.font(21),
+      color: theme.colors.text,
+    },
+    userText: {
+      color: theme.colors.onAccent,
+    },
+    places: {
+      marginTop: spacing.md,
+      gap: spacing.sm,
+    },
+    placesTitle: {
+      fontSize: theme.font(12),
+      fontWeight: "800",
+      color: theme.colors.muted,
+      textTransform: "uppercase",
+      letterSpacing: 0.5,
+    },
+    placeCard: {
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      borderRadius: radius.sm,
+      padding: spacing.md,
+      backgroundColor: theme.colors.background,
+    },
+    placeName: {
+      fontSize: theme.font(15),
+      fontWeight: "800",
+      color: theme.colors.text,
+    },
+    placeMeta: {
+      fontSize: theme.font(13),
+      color: theme.colors.muted,
+      marginTop: 2,
+      lineHeight: theme.font(18),
+    },
+    placeLink: {
+      fontSize: theme.font(13),
+      fontWeight: "700",
+      color: theme.colors.drill,
+      marginTop: spacing.xs,
+    },
+    placeNote: {
+      fontSize: theme.font(12),
+      color: theme.colors.faint,
+      lineHeight: theme.font(17),
+    },
+    sending: {
+      fontSize: theme.font(14),
+      color: theme.colors.muted,
+      fontStyle: "italic",
+      marginBottom: spacing.sm,
+    },
+    error: {
+      fontSize: theme.font(14),
+      fontWeight: "700",
+      color: theme.colors.errorText,
+      marginBottom: spacing.sm,
+    },
+    input: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.border,
+      borderRadius: radius.md,
+      backgroundColor: theme.colors.card,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+      fontSize: theme.font(16),
+      color: theme.colors.text,
+      minHeight: 76,
+      textAlignVertical: "top",
+    },
+    sendButton: {
+      marginTop: spacing.md,
+    },
+    disclaimer: {
+      fontSize: theme.font(12),
+      color: theme.colors.faint,
+      textAlign: "center",
+      lineHeight: theme.font(17),
+      marginBottom: spacing.sm,
+    },
+  });

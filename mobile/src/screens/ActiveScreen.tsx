@@ -9,7 +9,8 @@ import { BREADCRUMB_INTERVAL_MS, type ActiveIncident, type ResolveResult } from 
 import { BigButton } from "../components/BigButton";
 import { HandoffSection } from "../components/HandoffSection";
 import { PinField } from "../components/PinField";
-import { colors, spacing } from "../theme";
+import { useTheme, useThemedStyles } from "../ThemeContext";
+import { radius, spacing, type Theme } from "../theme";
 import type { UserSettings } from "../types";
 
 interface ActiveScreenProps {
@@ -31,6 +32,10 @@ function formatElapsed(ms: number): string {
 export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProps) {
   // Keep the screen on while an SOS is active so breadcrumbs keep flowing.
   useKeepAwake("sos-active");
+
+  const { theme } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const colors = theme.colors;
 
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -275,7 +280,7 @@ export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProp
           disabled={busy || pin.length === 0}
           style={styles.resolveButton}
         />
-        {busy ? <ActivityIndicator color={colors.neutral} style={styles.spinner} /> : null}
+        {busy ? <ActivityIndicator color={colors.muted} style={styles.spinner} /> : null}
       </View>
 
       <HandoffSection settings={settings} />
@@ -288,186 +293,188 @@ export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProp
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xl * 2,
-  },
-  statusStrip: {
-    borderRadius: 14,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-  },
-  statusStripText: {
-    color: colors.white,
-    fontWeight: "900",
-    fontSize: 18,
-    letterSpacing: 0.5,
-  },
-  statusStripSub: {
-    color: "rgba(255,255,255,0.92)",
-    fontSize: 14,
-    marginTop: 2,
-    fontWeight: "600",
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.6,
-    color: colors.faint,
-    textTransform: "uppercase",
-    marginBottom: spacing.xs,
-  },
-  incidentId: {
-    fontSize: 30,
-    fontWeight: "900",
-    color: colors.text,
-    letterSpacing: 1,
-  },
-  note: {
-    fontSize: 14,
-    color: colors.muted,
-    lineHeight: 20,
-    marginTop: spacing.xs,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: spacing.md,
-  },
-  sentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  sentDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  sentLine: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: colors.text,
-    flexShrink: 1,
-  },
-  queueLine: {
-    fontSize: 13,
-    color: colors.warningText,
-    marginTop: spacing.xs,
-    fontWeight: "600",
-  },
-  offlineCard: {
-    backgroundColor: colors.errorBg,
-    borderColor: "#fca5a5",
-  },
-  offlineTitle: {
-    fontWeight: "900",
-    color: colors.errorText,
-    fontSize: 16,
-    marginBottom: spacing.xs,
-  },
-  offlineText: {
-    color: colors.errorText,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  alarmCard: {
-    backgroundColor: colors.errorBg,
-    borderColor: "#fca5a5",
-  },
-  alarmText: {
-    color: colors.errorText,
-    fontSize: 14,
-    fontWeight: "700",
-    lineHeight: 20,
-  },
-  silentNote: {
-    fontSize: 13,
-    color: colors.muted,
-    lineHeight: 19,
-    marginBottom: spacing.md,
-  },
-  error: {
-    color: colors.errorText,
-    fontSize: 14,
-    fontWeight: "700",
-    marginTop: spacing.sm,
-  },
-  resolveButton: {
-    marginTop: spacing.md,
-  },
-  drillCard: {
-    backgroundColor: colors.drillBg,
-    borderColor: "#7dd3fc",
-  },
-  drillTitle: {
-    fontWeight: "900",
-    color: colors.drillText,
-    fontSize: 16,
-    marginBottom: spacing.xs,
-  },
-  drillText: {
-    color: colors.drillText,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  consentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxOn: {
-    backgroundColor: colors.neutral,
-    borderColor: colors.neutral,
-  },
-  checkmark: {
-    color: colors.white,
-    fontSize: 15,
-    fontWeight: "900",
-    lineHeight: 18,
-  },
-  consentText: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.text,
-    lineHeight: 20,
-  },
-  idMessage: {
-    fontSize: 13,
-    color: colors.muted,
-    fontWeight: "600",
-    marginTop: spacing.sm,
-    lineHeight: 18,
-  },
-  spinner: {
-    marginTop: spacing.sm,
-  },
-  footer: {
-    fontSize: 12,
-    color: colors.faint,
-    textAlign: "center",
-    lineHeight: 17,
-    marginTop: spacing.lg,
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    content: {
+      padding: spacing.lg,
+      paddingBottom: spacing.xl * 2,
+    },
+    statusStrip: {
+      borderRadius: radius.md,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+      marginBottom: spacing.md,
+    },
+    statusStripText: {
+      color: theme.colors.onAccent,
+      fontWeight: "900",
+      fontSize: theme.font(18),
+      letterSpacing: 0.5,
+      lineHeight: theme.font(24),
+    },
+    statusStripSub: {
+      color: theme.colors.onAccentMuted,
+      fontSize: theme.font(14),
+      marginTop: 2,
+      fontWeight: "600",
+    },
+    card: {
+      backgroundColor: theme.colors.card,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      padding: spacing.lg,
+      marginBottom: spacing.md,
+    },
+    label: {
+      fontSize: theme.font(12),
+      fontWeight: "800",
+      letterSpacing: 0.6,
+      color: theme.colors.faint,
+      textTransform: "uppercase",
+      marginBottom: spacing.xs,
+    },
+    incidentId: {
+      fontSize: theme.font(30),
+      fontWeight: "900",
+      color: theme.colors.text,
+      letterSpacing: 1,
+    },
+    note: {
+      fontSize: theme.font(14),
+      color: theme.colors.muted,
+      lineHeight: theme.font(20),
+      marginTop: spacing.xs,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: theme.colors.border,
+      marginVertical: spacing.md,
+    },
+    sentRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    sentDot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+    },
+    sentLine: {
+      fontSize: theme.font(15),
+      fontWeight: "700",
+      color: theme.colors.text,
+      flexShrink: 1,
+    },
+    queueLine: {
+      fontSize: theme.font(13),
+      color: theme.colors.warningText,
+      marginTop: spacing.xs,
+      fontWeight: "600",
+    },
+    offlineCard: {
+      backgroundColor: theme.colors.errorBg,
+      borderColor: theme.colors.errorBorder,
+    },
+    offlineTitle: {
+      fontWeight: "900",
+      color: theme.colors.errorText,
+      fontSize: theme.font(16),
+      marginBottom: spacing.xs,
+    },
+    offlineText: {
+      color: theme.colors.errorText,
+      fontSize: theme.font(14),
+      lineHeight: theme.font(20),
+    },
+    alarmCard: {
+      backgroundColor: theme.colors.errorBg,
+      borderColor: theme.colors.errorBorder,
+    },
+    alarmText: {
+      color: theme.colors.errorText,
+      fontSize: theme.font(14),
+      fontWeight: "700",
+      lineHeight: theme.font(20),
+    },
+    silentNote: {
+      fontSize: theme.font(13),
+      color: theme.colors.muted,
+      lineHeight: theme.font(19),
+      marginBottom: spacing.md,
+    },
+    error: {
+      color: theme.colors.errorText,
+      fontSize: theme.font(14),
+      fontWeight: "700",
+      marginTop: spacing.sm,
+    },
+    resolveButton: {
+      marginTop: spacing.md,
+    },
+    drillCard: {
+      backgroundColor: theme.colors.drillBg,
+      borderColor: theme.colors.drillBorder,
+    },
+    drillTitle: {
+      fontWeight: "900",
+      color: theme.colors.drillText,
+      fontSize: theme.font(16),
+      marginBottom: spacing.xs,
+    },
+    drillText: {
+      color: theme.colors.drillText,
+      fontSize: theme.font(14),
+      lineHeight: theme.font(20),
+    },
+    consentRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    checkbox: {
+      width: 24,
+      height: 24,
+      borderRadius: 6,
+      borderWidth: 2,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.card,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    checkboxOn: {
+      backgroundColor: theme.colors.neutral,
+      borderColor: theme.colors.neutral,
+    },
+    checkmark: {
+      color: theme.colors.onAccent,
+      fontSize: theme.font(15),
+      fontWeight: "900",
+      lineHeight: theme.font(18),
+    },
+    consentText: {
+      flex: 1,
+      fontSize: theme.font(14),
+      color: theme.colors.text,
+      lineHeight: theme.font(20),
+    },
+    idMessage: {
+      fontSize: theme.font(13),
+      color: theme.colors.muted,
+      fontWeight: "600",
+      marginTop: spacing.sm,
+      lineHeight: theme.font(18),
+    },
+    spinner: {
+      marginTop: spacing.sm,
+    },
+    footer: {
+      fontSize: theme.font(12),
+      color: theme.colors.faint,
+      textAlign: "center",
+      lineHeight: theme.font(17),
+      marginTop: spacing.lg,
+    },
+  });

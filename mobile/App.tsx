@@ -9,13 +9,15 @@ import { useSettings } from "./src/hooks/useSettings";
 import { useSOS, type ResolveResult } from "./src/hooks/useSOS";
 import { ActiveScreen } from "./src/screens/ActiveScreen";
 import { ChatScreen } from "./src/screens/ChatScreen";
+import { ContactsScreen } from "./src/screens/ContactsScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { SetupScreen } from "./src/screens/SetupScreen";
-import { colors, spacing } from "./src/theme";
+import { ThemeProvider, useTheme, useThemedStyles } from "./src/ThemeContext";
+import { spacing, type Theme } from "./src/theme";
 import type { SosMode, UserSettings } from "./src/types";
 
-type PlainScreen = "home" | "settings" | "chat";
+type PlainScreen = "home" | "settings" | "chat" | "contacts";
 
 /** Seconds the student has to cancel before the SOS starts. */
 const CANCEL_WINDOW_SECONDS = 3;
@@ -26,9 +28,11 @@ interface PendingStart {
   secondsLeft: number;
 }
 
-export default function App() {
+function AppShell() {
   const { settings, loading, save } = useSettings();
   const sos = useSOS(settings);
+  const { theme } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [screen, setScreen] = useState<PlainScreen>("home");
   const [pendingStart, setPendingStart] = useState<PendingStart | null>(null);
 
@@ -70,7 +74,7 @@ export default function App() {
   if (loading) {
     content = (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.neutral} />
+        <ActivityIndicator size="large" color={theme.colors.muted} />
         <Text style={styles.centerText}>Loading...</Text>
       </View>
     );
@@ -88,7 +92,7 @@ export default function App() {
   } else if (sos.phase === "starting") {
     content = (
       <View style={styles.center} accessibilityLiveRegion="polite">
-        <ActivityIndicator size="large" color={colors.silent} />
+        <ActivityIndicator size="large" color={theme.colors.silent} />
         <Text style={styles.centerTitle}>Starting SOS...</Text>
         <Text style={styles.centerText}>Getting your location. Keep this screen open.</Text>
       </View>
@@ -110,7 +114,15 @@ export default function App() {
       />
     );
   } else if (screen === "chat") {
-    content = <ChatScreen settings={settings} onClose={() => setScreen("home")} />;
+    content = (
+      <ChatScreen
+        settings={settings}
+        onClose={() => setScreen("home")}
+        onOpenContacts={() => setScreen("contacts")}
+      />
+    );
+  } else if (screen === "contacts") {
+    content = <ContactsScreen settings={settings} onClose={() => setScreen("home")} />;
   } else {
     content = (
       <HomeScreen
@@ -120,6 +132,7 @@ export default function App() {
         onStart={handleStart}
         onOpenSettings={() => setScreen("settings")}
         onOpenChat={() => setScreen("chat")}
+        onOpenContacts={() => setScreen("contacts")}
         onDismissNotice={sos.dismissNotice}
       />
     );
@@ -127,40 +140,50 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={theme.isDark ? "light-content" : "dark-content"} />
       <Banner />
       <View style={styles.body}>{content}</View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: colors.bannerBg,
-    paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
-  },
-  body: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  center: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-  },
-  centerTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: colors.text,
-    marginTop: spacing.md,
-  },
-  centerText: {
-    fontSize: 15,
-    color: colors.muted,
-    marginTop: spacing.sm,
-    textAlign: "center",
-    lineHeight: 21,
-  },
-});
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppShell />
+    </ThemeProvider>
+  );
+}
+
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    safe: {
+      flex: 1,
+      backgroundColor: theme.colors.bannerBg,
+      paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
+    },
+    body: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+    },
+    center: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: spacing.xl,
+      backgroundColor: theme.colors.background,
+    },
+    centerTitle: {
+      fontSize: theme.font(20),
+      fontWeight: "800",
+      color: theme.colors.text,
+      marginTop: spacing.md,
+    },
+    centerText: {
+      fontSize: theme.font(15),
+      color: theme.colors.muted,
+      marginTop: spacing.sm,
+      textAlign: "center",
+      lineHeight: theme.font(21),
+    },
+  });

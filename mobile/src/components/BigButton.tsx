@@ -1,8 +1,9 @@
-// Large, thumb-friendly button used for SOS and handoff actions.
+// Large, thumb-friendly button used for SOS and shortcut actions.
 
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
-import { colors, spacing } from "../theme";
+import { useTheme, useThemedStyles } from "../ThemeContext";
+import { radius, spacing, type Theme } from "../theme";
 
 export type BigButtonVariant = "silent" | "alarm" | "neutral" | "outline";
 
@@ -18,19 +19,23 @@ interface BigButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const BACKGROUND: Record<BigButtonVariant, string> = {
-  silent: colors.silent,
-  alarm: colors.alarm,
-  neutral: colors.neutral,
-  outline: colors.card,
-};
+function backgroundFor(theme: Theme, variant: BigButtonVariant): string {
+  const c = theme.colors;
+  switch (variant) {
+    case "silent":
+      return c.silent;
+    case "alarm":
+      return c.alarm;
+    case "neutral":
+      return c.neutral;
+    case "outline":
+      return c.card;
+  }
+}
 
-const TEXT_COLOR: Record<BigButtonVariant, string> = {
-  silent: colors.white,
-  alarm: colors.white,
-  neutral: colors.white,
-  outline: colors.text,
-};
+function textColorFor(theme: Theme, variant: BigButtonVariant): string {
+  return variant === "outline" ? theme.colors.text : theme.colors.onAccent;
+}
 
 export function BigButton({
   label,
@@ -43,6 +48,8 @@ export function BigButton({
   compact = false,
   style,
 }: BigButtonProps) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const isOutline = variant === "outline";
   return (
     <Pressable
@@ -55,7 +62,7 @@ export function BigButton({
       style={({ pressed }) => [
         styles.base,
         compact ? styles.compact : styles.large,
-        { backgroundColor: BACKGROUND[variant] },
+        { backgroundColor: backgroundFor(theme, variant) },
         isOutline ? styles.outline : null,
         pressed && !disabled ? styles.pressed : null,
         disabled ? styles.disabled : null,
@@ -64,14 +71,17 @@ export function BigButton({
     >
       <View>
         <Text
-          style={[styles.label, compact ? styles.labelCompact : null, { color: TEXT_COLOR[variant] }]}
+          style={[styles.label, compact ? styles.labelCompact : null, { color: textColorFor(theme, variant) }]}
           maxFontSizeMultiplier={1.4}
         >
           {label}
         </Text>
         {sublabel ? (
           <Text
-            style={[styles.sublabel, { color: isOutline ? colors.muted : "rgba(255,255,255,0.9)" }]}
+            style={[
+              styles.sublabel,
+              { color: isOutline ? theme.colors.muted : theme.colors.onAccentMuted },
+            ]}
             maxFontSizeMultiplier={1.3}
           >
             {sublabel}
@@ -82,45 +92,47 @@ export function BigButton({
   );
 }
 
-const styles = StyleSheet.create({
-  base: {
-    borderRadius: 16,
-    paddingHorizontal: spacing.lg,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  large: {
-    minHeight: 76,
-    paddingVertical: spacing.lg,
-  },
-  compact: {
-    minHeight: 56,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-  },
-  outline: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-  },
-  pressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.99 }],
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-  label: {
-    fontSize: 20,
-    fontWeight: "800",
-    textAlign: "center",
-  },
-  labelCompact: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  sublabel: {
-    fontSize: 13,
-    textAlign: "center",
-    marginTop: 3,
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    base: {
+      borderRadius: radius.lg,
+      paddingHorizontal: spacing.lg,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    large: {
+      minHeight: 76,
+      paddingVertical: spacing.lg,
+    },
+    compact: {
+      minHeight: 56,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.sm,
+    },
+    outline: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.border,
+    },
+    pressed: {
+      opacity: 0.85,
+      transform: [{ scale: 0.99 }],
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    label: {
+      fontSize: theme.font(20),
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    labelCompact: {
+      fontSize: theme.font(15),
+      fontWeight: "700",
+    },
+    sublabel: {
+      fontSize: theme.font(13),
+      textAlign: "center",
+      marginTop: 3,
+      lineHeight: theme.font(18),
+    },
+  });

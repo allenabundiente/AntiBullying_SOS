@@ -2,9 +2,11 @@
 
 import { StyleSheet, Text, View } from "react-native";
 
-import { colors, spacing } from "../theme";
+import { useThemedStyles } from "../ThemeContext";
+import { spacing, type Theme } from "../theme";
 
 export function Banner() {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.banner} accessibilityRole="text" accessibilityLabel="Non-Emergency Demo Software">
       <Text style={styles.text} maxFontSizeMultiplier={1.3}>
@@ -14,19 +16,20 @@ export function Banner() {
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    backgroundColor: colors.bannerBg,
-    paddingVertical: spacing.xs + 2,
-    paddingHorizontal: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f59e0b",
-  },
-  text: {
-    color: colors.bannerText,
-    fontWeight: "800",
-    fontSize: 12,
-    letterSpacing: 0.8,
-    textAlign: "center",
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    banner: {
+      backgroundColor: theme.colors.bannerBg,
+      paddingVertical: spacing.xs + 2,
+      paddingHorizontal: spacing.md,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.bannerBorder,
+    },
+    text: {
+      color: theme.colors.bannerText,
+      fontWeight: "800",
+      fontSize: theme.font(12),
+      letterSpacing: 0.8,
+      textAlign: "center",
+    },
+  });

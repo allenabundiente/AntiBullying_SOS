@@ -7,7 +7,8 @@ import { HOTLINES } from "./HandoffSection";
 import { BigButton } from "./BigButton";
 import { PinField } from "./PinField";
 import { PIN_PATTERN } from "../storage";
-import { colors, spacing } from "../theme";
+import { useTheme, useThemedStyles } from "../ThemeContext";
+import { radius, spacing, type Theme } from "../theme";
 import type { UserSettings } from "../types";
 
 interface SettingsFormProps {
@@ -38,6 +39,8 @@ function phoneError(raw: string): string | undefined {
 }
 
 export function SettingsForm({ initial, submitLabel, onSave, onCancel }: SettingsFormProps) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [label, setLabel] = useState(initial.label);
   const [studentId, setStudentId] = useState(initial.studentId);
   const [pin, setPin] = useState(initial.pin);
@@ -97,7 +100,7 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
         value={label}
         onChangeText={setLabel}
         placeholder="e.g. Grade 9 - Ana"
-        placeholderTextColor={colors.faint}
+        placeholderTextColor={theme.colors.faint}
         maxLength={60}
         autoCapitalize="words"
         accessibilityLabel="Display label shown to responders"
@@ -110,7 +113,7 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
         value={studentId}
         onChangeText={setStudentId}
         placeholder="e.g. 2026-00123"
-        placeholderTextColor={colors.faint}
+        placeholderTextColor={theme.colors.faint}
         autoCapitalize="characters"
         maxLength={40}
         accessibilityLabel="Student ID number, optional"
@@ -145,7 +148,7 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
         value={trustedContact}
         onChangeText={setTrustedContact}
         placeholder="e.g. 09171234567"
-        placeholderTextColor={colors.faint}
+        placeholderTextColor={theme.colors.faint}
         keyboardType="phone-pad"
         maxLength={20}
         accessibilityLabel="Trusted contact phone number"
@@ -158,7 +161,7 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
         value={campusSecurity}
         onChangeText={setCampusSecurity}
         placeholder="e.g. 09181234567"
-        placeholderTextColor={colors.faint}
+        placeholderTextColor={theme.colors.faint}
         keyboardType="phone-pad"
         maxLength={20}
         accessibilityLabel="School or campus security phone number"
@@ -171,7 +174,7 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
         value={barangayDesk}
         onChangeText={setBarangayDesk}
         placeholder="e.g. (02) 8123-4567"
-        placeholderTextColor={colors.faint}
+        placeholderTextColor={theme.colors.faint}
         keyboardType="phone-pad"
         maxLength={20}
         accessibilityLabel="Barangay or tanod desk phone number"
@@ -187,7 +190,8 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
           PNP text hotline: {HOTLINES.pnpSms}
         </Text>
         <Text style={styles.hotlineNote}>
-          These shortcuts are always on the home screen. The app opens your dialer or SMS app; it never calls by itself.
+          Find these shortcuts on the Call & Text page from the Home screen. The app opens your dialer
+          or SMS app; it never calls by itself.
         </Text>
       </View>
 
@@ -214,72 +218,75 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
   );
 }
 
-const styles = StyleSheet.create({
-  form: {
-    gap: spacing.xs,
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: colors.text,
-    marginTop: spacing.lg,
-  },
-  fieldLabel: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.muted,
-    marginTop: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  help: {
-    fontSize: 13,
-    color: colors.faint,
-    lineHeight: 18,
-  },
-  input: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.card,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 17,
-    color: colors.text,
-    minHeight: 52,
-  },
-  error: {
-    color: colors.errorText,
-    fontSize: 13,
-    fontWeight: "600",
-    marginTop: spacing.xs,
-  },
-  hotlineBox: {
-    backgroundColor: colors.warningBg,
-    borderRadius: 12,
-    padding: spacing.md,
-    marginTop: spacing.lg,
-  },
-  hotlineTitle: {
-    fontWeight: "800",
-    color: colors.warningText,
-    marginBottom: spacing.xs,
-  },
-  hotlineText: {
-    color: colors.warningText,
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: "600",
-  },
-  hotlineNote: {
-    color: colors.warningText,
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: spacing.sm,
-  },
-  submit: {
-    marginTop: spacing.xl,
-  },
-  cancel: {
-    marginTop: spacing.sm,
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    form: {
+      gap: spacing.xs,
+    },
+    sectionTitle: {
+      fontSize: theme.font(17),
+      fontWeight: "800",
+      color: theme.colors.text,
+      marginTop: spacing.lg,
+    },
+    fieldLabel: {
+      fontSize: theme.font(14),
+      fontWeight: "600",
+      color: theme.colors.muted,
+      marginTop: spacing.sm,
+      marginBottom: spacing.xs,
+    },
+    help: {
+      fontSize: theme.font(13),
+      color: theme.colors.faint,
+      lineHeight: theme.font(18),
+    },
+    input: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.border,
+      borderRadius: radius.md,
+      backgroundColor: theme.colors.card,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+      fontSize: theme.font(17),
+      color: theme.colors.text,
+      minHeight: 52,
+    },
+    error: {
+      color: theme.colors.errorText,
+      fontSize: theme.font(13),
+      fontWeight: "600",
+      marginTop: spacing.xs,
+    },
+    hotlineBox: {
+      backgroundColor: theme.colors.warningBg,
+      borderWidth: 1,
+      borderColor: theme.colors.warningBorder,
+      borderRadius: radius.md,
+      padding: spacing.md,
+      marginTop: spacing.lg,
+    },
+    hotlineTitle: {
+      fontWeight: "800",
+      color: theme.colors.warningText,
+      marginBottom: spacing.xs,
+    },
+    hotlineText: {
+      color: theme.colors.warningText,
+      fontSize: theme.font(14),
+      lineHeight: theme.font(21),
+      fontWeight: "600",
+    },
+    hotlineNote: {
+      color: theme.colors.warningText,
+      fontSize: theme.font(12),
+      lineHeight: theme.font(17),
+      marginTop: spacing.sm,
+    },
+    submit: {
+      marginTop: spacing.xl,
+    },
+    cancel: {
+      marginTop: spacing.sm,
+    },
+  });

@@ -1,10 +1,13 @@
-// Settings screen: edit PIN, label, and contact numbers.
+// Settings screen: appearance first, then account and contact details.
 
 import { ScrollView, StyleSheet, Text } from "react-native";
 
+import { AppearanceControls } from "../components/AppearanceControls";
+import { PageHeader } from "../components/PageHeader";
 import { SettingsForm } from "../components/SettingsForm";
 import { StudentAccountLogin } from "../components/StudentAccountLogin";
-import { colors, spacing } from "../theme";
+import { useThemedStyles } from "../ThemeContext";
+import { spacing, type Theme } from "../theme";
 import type { UserSettings } from "../types";
 
 interface SettingsScreenProps {
@@ -14,29 +17,33 @@ interface SettingsScreenProps {
 }
 
 export function SettingsScreen({ settings, onSave, onClose }: SettingsScreenProps) {
+  const styles = useThemedStyles(createStyles);
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Settings</Text>
-      <Text style={styles.intro}>Changes are saved on this phone only.</Text>
+      <PageHeader
+        title="Settings"
+        subtitle="Appearance, test account, profile, and contacts."
+        onBack={onClose}
+        backLabel="Home"
+      />
+      <AppearanceControls />
+      <Text style={styles.intro}>Profile and contacts. Changes are saved on this phone only.</Text>
       <StudentAccountLogin onSignedIn={onSave} />
       <SettingsForm initial={settings} submitLabel="Save Settings" onSave={onSave} onCancel={onClose} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xl * 2,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "900",
-    color: colors.text,
-  },
-  intro: {
-    fontSize: 14,
-    color: colors.muted,
-    marginTop: spacing.xs,
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    content: {
+      padding: spacing.lg,
+      paddingBottom: spacing.xl * 2,
+    },
+    intro: {
+      fontSize: theme.font(14),
+      color: theme.colors.muted,
+      marginBottom: spacing.md,
+      lineHeight: theme.font(20),
+    },
+  });

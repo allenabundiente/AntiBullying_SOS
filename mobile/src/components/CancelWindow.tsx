@@ -3,7 +3,8 @@
 
 import { StyleSheet, Text, View } from "react-native";
 
-import { colors, spacing } from "../theme";
+import { useThemedStyles } from "../ThemeContext";
+import { radius, spacing, type Theme } from "../theme";
 import type { SosMode } from "../types";
 import { BigButton } from "./BigButton";
 
@@ -15,6 +16,7 @@ interface CancelWindowProps {
 }
 
 export function CancelWindow({ mode, isDrill, secondsLeft, onCancel }: CancelWindowProps) {
+  const styles = useThemedStyles(createStyles);
   const name = mode === "alarm" ? "Loud Alarm + SOS" : "Silent SOS";
   const title = isDrill ? `Test drill: ${name}` : name;
   return (
@@ -48,58 +50,61 @@ export function CancelWindow({ mode, isDrill, secondsLeft, onCancel }: CancelWin
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-  },
-  eyebrow: {
-    fontSize: 14,
-    fontWeight: "900",
-    letterSpacing: 1.2,
-    color: colors.drill,
-  },
-  count: {
-    fontSize: 84,
-    fontWeight: "900",
-    color: colors.text,
-    marginTop: spacing.sm,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: "900",
-    color: colors.text,
-    textAlign: "center",
-  },
-  timerText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: colors.muted,
-    marginTop: spacing.sm,
-  },
-  help: {
-    fontSize: 14,
-    color: colors.muted,
-    textAlign: "center",
-    lineHeight: 20,
-    marginTop: spacing.md,
-  },
-  drillNote: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.drillText,
-    backgroundColor: colors.drillBg,
-    borderRadius: 10,
-    padding: spacing.md,
-    textAlign: "center",
-    marginTop: spacing.md,
-    lineHeight: 20,
-    overflow: "hidden",
-  },
-  cancel: {
-    marginTop: spacing.xl,
-    alignSelf: "stretch",
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    wrap: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: spacing.xl,
+    },
+    eyebrow: {
+      fontSize: theme.font(14),
+      fontWeight: "900",
+      letterSpacing: 1.2,
+      color: theme.colors.drill,
+    },
+    count: {
+      fontSize: theme.font(84),
+      fontWeight: "900",
+      color: theme.colors.text,
+      marginTop: spacing.sm,
+    },
+    title: {
+      fontSize: theme.font(24),
+      fontWeight: "900",
+      color: theme.colors.text,
+      textAlign: "center",
+    },
+    timerText: {
+      fontSize: theme.font(16),
+      fontWeight: "700",
+      color: theme.colors.muted,
+      marginTop: spacing.sm,
+    },
+    help: {
+      fontSize: theme.font(14),
+      color: theme.colors.muted,
+      textAlign: "center",
+      lineHeight: theme.font(20),
+      marginTop: spacing.md,
+    },
+    drillNote: {
+      fontSize: theme.font(14),
+      fontWeight: "700",
+      color: theme.colors.drillText,
+      backgroundColor: theme.colors.drillBg,
+      borderWidth: 1,
+      borderColor: theme.colors.drillBorder,
+      borderRadius: radius.sm,
+      padding: spacing.md,
+      textAlign: "center",
+      marginTop: spacing.md,
+      lineHeight: theme.font(20),
+      overflow: "hidden",
+    },
+    cancel: {
+      marginTop: spacing.xl,
+      alignSelf: "stretch",
+    },
+  });

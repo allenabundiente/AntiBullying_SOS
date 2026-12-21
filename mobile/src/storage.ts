@@ -3,6 +3,7 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
+import type { Appearance, ColorPalette, TextSize, ThemeMode } from "./theme";
 import type { UserSettings } from "./types";
 
 // Native builds keep data in Keychain / Android Keystore. The browser preview
@@ -31,6 +32,7 @@ async function writeStored(key: string, value: string): Promise<void> {
 
 const SETTINGS_KEY = "bullying_sos_settings_v1";
 const DEVICE_ID_KEY = "bullying_sos_device_id_v1";
+const APPEARANCE_KEY = "bullying_sos_appearance_v1";
 
 export const PIN_PATTERN = /^\d{4,8}$/;
 export const EMPTY_SETTINGS: UserSettings = {
@@ -84,6 +86,33 @@ export async function loadSettings(): Promise<UserSettings | null> {
 /** Save settings to SecureStore. Throws when the device storage is unavailable. */
 export async function saveSettings(settings: UserSettings): Promise<void> {
   await writeStored(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+const THEME_MODES: ThemeMode[] = ["system", "light", "dark"];
+const TEXT_SIZES: TextSize[] = ["normal", "large", "xlarge"];
+const PALETTES: ColorPalette[] = ["standard", "redGreen", "blueYellow"];
+
+/** Load the saved appearance. Falls back to system theme, normal text, standard colors. */
+export async function loadAppearance(): Promise<Appearance | null> {
+  try {
+    const raw = await readStored(APPEARANCE_KEY);
+    if (!raw) return null;
+    const data: unknown = JSON.parse(raw);
+    if (typeof data !== "object" || data === null) return null;
+    const record = data as Record<string, unknown>;
+    const mode = THEME_MODES.find((item) => item === record.mode);
+    const textSize = TEXT_SIZES.find((item) => item === record.textSize);
+    const palette = PALETTES.find((item) => item === record.palette);
+    if (!mode || !textSize || !palette) return null;
+    return { mode, textSize, palette };
+  } catch {
+    return null;
+  }
+}
+
+/** Save appearance settings on this phone. Throws when storage is unavailable. */
+export async function saveAppearance(appearance: Appearance): Promise<void> {
+  await writeStored(APPEARANCE_KEY, JSON.stringify(appearance));
 }
 
 let cachedDeviceId: string | null = null;

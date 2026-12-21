@@ -2,10 +2,20 @@
 // calls by themselves, so the phone's dialer or SMS app always opens.
 
 import { useState } from "react";
-import { Alert, Linking, Platform, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  Linking,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { getQuickPoint } from "../location";
-import { colors, osmLink, spacing } from "../theme";
+import { useThemedStyles } from "../ThemeContext";
+import { osmLink, spacing, type Theme } from "../theme";
 import type { UserSettings } from "../types";
 import { BigButton } from "./BigButton";
 
@@ -18,6 +28,8 @@ export const HOTLINES = {
 
 interface HandoffSectionProps {
   settings: UserSettings;
+  hideHeading?: boolean;
+  style?: StyleProp<ViewStyle>;
 }
 
 /** Keep digits and an optional leading "+". */
@@ -28,7 +40,8 @@ function sanitizeNumber(raw: string): string {
   return digits.length > 0 ? `${plus}${digits}` : "";
 }
 
-export function HandoffSection({ settings }: HandoffSectionProps) {
+export function HandoffSection({ settings, hideHeading = false, style }: HandoffSectionProps) {
+  const styles = useThemedStyles(createStyles);
   const [sendingSms, setSendingSms] = useState(false);
 
   const openUrl = async (url: string, failureTitle: string, failureMessage: string): Promise<void> => {
@@ -72,11 +85,15 @@ export function HandoffSection({ settings }: HandoffSectionProps) {
   };
 
   return (
-    <View style={styles.wrap}>
-      <Text style={styles.heading}>Call or text for help</Text>
-      <Text style={styles.hint}>
-        These buttons open your phone’s dialer or SMS app. Nothing is sent automatically.
-      </Text>
+    <View style={[styles.wrap, hideHeading ? styles.noHeading : null, style]}>
+      {!hideHeading ? (
+        <>
+          <Text style={styles.heading}>Call or text for help</Text>
+          <Text style={styles.hint}>
+            These buttons open your phone’s dialer or SMS app. Nothing is sent automatically.
+          </Text>
+        </>
+      ) : null}
 
       <View style={styles.row}>
         <BigButton
@@ -154,38 +171,43 @@ export function HandoffSection({ settings }: HandoffSectionProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    marginTop: spacing.xl,
-  },
-  heading: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  hint: {
-    fontSize: 13,
-    color: colors.muted,
-    marginBottom: spacing.md,
-    lineHeight: 18,
-  },
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  half: {
-    flexGrow: 1,
-    flexBasis: "47%",
-  },
-  full: {
-    marginTop: spacing.sm,
-  },
-  small: {
-    fontSize: 12,
-    color: colors.faint,
-    marginTop: spacing.md,
-    textAlign: "center",
-  },
-});
+const createStyles = (theme: Theme) =>
+  StyleSheet.create({
+    wrap: {
+      marginTop: spacing.xl,
+    },
+    noHeading: {
+      marginTop: 0,
+    },
+    heading: {
+      fontSize: theme.font(17),
+      fontWeight: "800",
+      color: theme.colors.text,
+      marginBottom: spacing.xs,
+    },
+    hint: {
+      fontSize: theme.font(13),
+      color: theme.colors.muted,
+      marginBottom: spacing.md,
+      lineHeight: theme.font(18),
+    },
+    row: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
+    },
+    half: {
+      flexGrow: 1,
+      flexBasis: "47%",
+    },
+    full: {
+      marginTop: spacing.sm,
+    },
+    small: {
+      fontSize: theme.font(12),
+      color: theme.colors.faint,
+      marginTop: spacing.md,
+      textAlign: "center",
+      lineHeight: theme.font(17),
+    },
+  });
