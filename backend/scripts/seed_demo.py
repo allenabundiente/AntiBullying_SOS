@@ -4,7 +4,7 @@
 
 NON-EMERGENCY DEMO SOFTWARE. Uses fixed demo data and demo PINs that are
 printed to the terminal for the demo only. Never use these PINs for real use.
-"""
+
 
 from __future__ import annotations
 
@@ -66,3 +66,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+"""
