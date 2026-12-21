@@ -1,0 +1,177 @@
+// Typed API client for the Anti-Bullying SOS backend.
+// Every call handles network errors, timeouts and non-2xx responses.
+
+import type {
+  GeoPoint,
+  Incident,
+  LocationUpdateResponse,
+  ResolveResponse,
+  StartSosRequest,
+  StartSosResponse,
+} from "./types";
+
+const DEFAULT_API_URL = "http://localhost:8000";
+const DEFAULT_TIMEOUT_MS = 8000;
+
+const rawApiUrl = process.env.EXPO_PUBLIC_API_URL;
+
+/** Base URL of the backend. Set EXPO_PUBLIC_API_URL in mobile/.env. */
+export const API_URL: string = (rawApiUrl && rawApiUrl.trim() ? rawApiUrl.trim() : DEFAULT_API_URL).replace(
+  /\/+$/,
+  ""
+);
+
+/** False when EXPO_PUBLIC_API_URL is missing, so the UI can warn the student. */
+export const IS_API_URL_CONFIGURED: boolean = Boolean(rawApiUrl && rawApiUrl.trim());
+
+export class ApiError extends Error {
+  /** HTTP status code, or null when the server could not be reached at all. */
+  readonly status: number | null;
+  /** True for timeouts, DNS failures, refused connections and similar. */
+  readonly isNetworkError: boolean;
+  /** Seconds to wait, taken from the Retry-After header when present. */
+  readonly retryAfterSeconds: number | null;
+
+  constructor(message: string, status: number | null, isNetworkError: boolean, retryAfterSeconds: number | null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.isNetworkError = isNetworkError;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseRetryAfter(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const seconds = Number.parseInt(headerValue, 10);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+function extractDetail(body: unknown, fallback: string): string {
+  if (isRecord(body) && typeof body.detail === "string" && body.detail.trim()) {
+    return body.detail;
+  }
+  return fallback;
+}
+
+interface RequestOptions {
+  method: "GET" | "POST";
+  body?: unknown;
+  timeoutMs?: number;
+}
+
+async function request<T>(path: string, options: RequestOptions): Promise<T> {
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: options.method,
+      headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
+    });
+  } catch {
+    // AbortError (timeout) and TypeError (offline, refused, DNS) both land here.
+    throw new ApiError("Cannot reach the SOS server.", null, true, null);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+
+  if (!response.ok) {
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    const fallback =
+      response.status === 429
+        ? "The server is busy. Please wait a moment and try again."
+        : `The server returned an error (HTTP ${response.status}).`;
+    throw new ApiError(extractDetail(body, fallback), response.status, false, retryAfter);
+  }
+
+  if (body === null) {
+    throw new ApiError("The server sent an empty response.", response.status, false, null);
+  }
+  return body as T;
+}
+
+function assertStringField(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value !== "string" || value.length === 0) {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return value;
+}
+
+/** POST /sos/start - create an incident and notify responders. */
+export async function startSos(payload: StartSosRequest): Promise<StartSosResponse> {
+  const data = await request<unknown>("/sos/start", { method: "POST", body: payload, timeoutMs: 15000 });
+  if (!isRecord(data)) {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return {
+    incident_id: assertStringField(data, "incident_id"),
+    status: "ACTIVE",
+    address: assertStringField(data, "address"),
+    maps_link: assertStringField(data, "maps_link"),
+    resolve_token: typeof data.resolve_token === "string" ? data.resolve_token : "",
+  };
+}
+
+/** POST /sos/{id}/location - append one breadcrumb. */
+export async function sendLocation(incidentId: string, point: GeoPoint): Promise<LocationUpdateResponse> {
+  const data = await request<unknown>(`/sos/${encodeURIComponent(incidentId)}/location`, {
+    method: "POST",
+    body: { lat: point.lat, lng: point.lng, accuracy: point.accuracy },
+  });
+  if (!isRecord(data) || typeof data.ok !== "boolean" || typeof data.points_recorded !== "number") {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return { ok: data.ok, points_recorded: data.points_recorded };
+}
+
+/** POST /sos/{id}/resolve - stop the incident after PIN verification. */
+export async function resolveSos(incidentId: string, pin: string): Promise<ResolveResponse> {
+  const data = await request<unknown>(`/sos/${encodeURIComponent(incidentId)}/resolve`, {
+    method: "POST",
+    body: { pin },
+  });
+  if (!isRecord(data) || data.status !== "RESOLVED") {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return {
+    incident_id: assertStringField(data, "incident_id"),
+    status: "RESOLVED",
+    resolved_at: typeof data.resolved_at === "string" ? data.resolved_at : "",
+  };
+}
+
+/** GET /sos/{id} - read one incident with its breadcrumb trail. */
+export async function getIncident(incidentId: string): Promise<Incident> {
+  const data = await request<unknown>(`/sos/${encodeURIComponent(incidentId)}`, { method: "GET" });
+  if (!isRecord(data) || typeof data.incident_id !== "string") {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return data as unknown as Incident;
+}
+
+/** GET /health - quick connectivity check. */
+export async function checkHealth(): Promise<boolean> {
+  try {
+    const data = await request<unknown>("/health", { method: "GET", timeoutMs: 4000 });
+    return isRecord(data) && data.status === "ok";
+  } catch {
+    return false;
+  }
+}

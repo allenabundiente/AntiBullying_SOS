@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Responder Dashboard - Non-Emergency Demo Software</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <style>
+    :root {
+      --alarm: #dc2626;
+      --silent: #d97706;
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1f2937;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --line: #334155;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+    }
+    .demo-banner {
+      background: #fde68a;
+      color: #422006;
+      text-align: center;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      padding: 6px 12px;
+      text-transform: uppercase;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    header h1 { font-size: 17px; margin: 0; font-weight: 700; }
+    .pill {
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    .pill.live { color: #86efac; border-color: #166534; background: #052e16; }
+    .pill.offline { color: #fca5a5; border-color: #7f1d1d; background: #450a0a; }
+    .spacer { flex: 1; }
+    main {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    #map { flex: 1; min-height: 0; background: #1e293b; }
+    aside {
+      width: 360px;
+      max-width: 42vw;
+      background: var(--panel);
+      border-left: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    aside h2 {
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0;
+      padding: 12px 14px 8px;
+    }
+    #list {
+      overflow-y: auto;
+      padding: 0 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .empty {
+      color: var(--muted);
+      font-size: 14px;
+      padding: 18px 6px;
+      line-height: 1.5;
+    }
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-left: 6px solid var(--silent);
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+    .card.alarm { border-left-color: var(--alarm); }
+    .card.silent { border-left-color: var(--silent); }
+    .card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .card-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 15px; }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.05em;
+    }
+    .badge.alarm { background: var(--alarm); color: #fff; }
+    .badge.silent { background: var(--silent); color: #1c0a00; }
+    .card .who { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+    .card .addr { font-size: 13px; color: var(--muted); line-height: 1.4; margin-bottom: 6px; word-break: break-word; }
+    .card .meta { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+    .card .elapsed { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+    .card a { color: #93c5fd; text-decoration: none; font-weight: 600; }
+    .card a:hover { text-decoration: underline; }
+    .marker-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35);
+    }
+    .marker-dot.alarm { background: var(--alarm); animation: pulse 1s infinite; }
+    .marker-dot.silent { background: var(--silent); }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.75); }
+      100% { box-shadow: 0 0 0 16px rgba(220, 38, 38, 0); }
+    }
+    .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); padding: 0 14px 10px; flex-wrap: wrap; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .swatch.alarm { background: var(--alarm); }
+    .swatch.silent { background: var(--silent); }
+    @media (max-width: 760px) {
+      main { flex-direction: column; }
+      #map { height: 46vh; flex: none; }
+      aside { width: 100%; max-width: none; border-left: none; border-top: 1px solid var(--line); flex: 1; }
+      header h1 { font-size: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-banner">Non-Emergency Demo Software</div>
+  <header>
+    <h1>Responder Dashboard</h1>
+    <span id="statusPill" class="pill">Connecting...</span>
+    <span class="spacer"></span>
+    <span id="updatedPill" class="pill">Not updated yet</span>
+  </header>
+  <main>
+    <div id="map" role="application" aria-label="Map of active SOS incidents"></div>
+    <aside>
+      <h2>Active incidents (<span id="count">0</span>)</h2>
+      <div class="legend">
+        <span><i class="swatch alarm"></i>Loud alarm</span>
+        <span><i class="swatch silent"></i>Silent SOS</span>
+      </div>
+      <div id="list" aria-live="polite">
+        <div class="empty">No active incidents. This page checks for new alerts every 5 seconds.</div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    "use strict";
+
+    var POLL_MS = 5000;
+    var API_BASE = ""; // same origin as the backend that serves this page
+
+    var map = L.map("map", { zoomControl: true }).setView([14.5995, 120.9842], 12); // Manila default
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    var listEl = document.getElementById("list");
+    var countEl = document.getElementById("count");
+    var statusPill = document.getElementById("statusPill");
+    var updatedPill = document.getElementById("updatedPill");
+
+    // incident_id -> { card, elapsedEl, marker, line, createdMs, lat, lng, data }
+    var incidents = new Map();
+    var seenIds = new Set();
+    var knownIds = new Set();
+    var firstLoad = true;
+
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+
+    function formatElapsed(ms) {
+      var total = Math.max(0, Math.floor(ms / 1000));
+      var h = Math.floor(total / 3600);
+      var m = Math.floor((total % 3600) / 60);
+      var s = total % 60;
+      return h > 0 ? h + ":" + pad(m) + ":" + pad(s) : m + ":" + pad(s);
+    }
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+
+    function buildCard(inc) {
+      var mode = inc.mode === "alarm" ? "alarm" : "silent";
+      var card = el("div", "card " + mode);
+      card.setAttribute("role", "button");
+      card.setAttribute("tabindex", "0");
+      card.setAttribute("aria-label", (mode === "alarm" ? "Loud alarm" : "Silent SOS") + " incident " + inc.incident_id + ", " + inc.user_label);
+
+      var top = el("div", "card-top");
+      top.appendChild(el("span", "card-id", "#" + inc.incident_id));
+      top.appendChild(el("span", "badge " + mode, mode === "alarm" ? "ALARM" : "SILENT"));
+      card.appendChild(top);
+
+      card.appendChild(el("div", "who", inc.user_label));
+      card.appendChild(el("div", "addr", inc.address || "Address not available"));
+
+      var meta = el("div", "meta");
+      var elapsedEl = el("span", "elapsed", "0:00");
+      elapsedEl.title = "Time since the SOS started";
+      meta.appendChild(elapsedEl);
+      meta.appendChild(el("span", "", "Started " + new Date(inc.created_at).toLocaleTimeString()));
+      var pointsEl = el("span", "points", "");
+      meta.appendChild(pointsEl);
+      card.appendChild(meta);
+
+      var linkRow = el("div", "meta");
+      linkRow.style.marginTop = "6px";
+      var link = el("a", "", "Open in OSM");
+      link.href = inc.maps_link;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.addEventListener("click", function (ev) { ev.stopPropagation(); });
+      linkRow.appendChild(link);
+      card.appendChild(linkRow);
+
+      function focusIncident() {
+        var item = incidents.get(inc.incident_id);
+        if (item) {
+          map.setView([item.lat, item.lng], Math.max(map.getZoom(), 16), { animate: true });
+          item.marker.openPopup();
+        }
+      }
+      card.addEventListener("click", focusIncident);
+      card.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); focusIncident(); }
+      });
+
+      return { card: card, elapsedEl: elapsedEl, pointsEl: pointsEl };
+    }
+
+    function trailCoords(inc) {
+      var pts = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs : [];
+      var coords = pts.map(function (p) { return [p.lat, p.lng]; });
+      if (coords.length === 0) coords.push([inc.lat, inc.lng]);
+      return coords;
+    }
+
+    function render(active) {
+      var activeIds = new Set(active.map(function (inc) { return inc.incident_id; }));
+      var newIncident = null;
+
+      // Remove incidents that are no longer active (resolved or expired).
+      incidents.forEach(function (item, id) {
+        if (!activeIds.has(id)) {
+          map.removeLayer(item.marker);
+          map.removeLayer(item.line);
+          item.card.remove();
+          incidents.delete(id);
+        }
+      });
+
+      active.forEach(function (inc) {
+        var mode = inc.mode === "alarm" ? "alarm" : "silent";
+        var coords = trailCoords(inc);
+        var last = coords[coords.length - 1];
+        var item = incidents.get(inc.incident_id);
+
+        if (!item) {
+          var parts = buildCard(inc);
+          listEl.appendChild(parts.card);
+
+          var icon = L.divIcon({
+            className: "",
+            html: '<div class="marker-dot ' + mode + '"></div>',
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+            popupAnchor: [0, -12]
+          });
+          var marker = L.marker(last, { icon: icon, zIndexOffset: mode === "alarm" ? 1000 : 0 }).addTo(map);
+          var line = L.polyline(coords, {
+            color: mode === "alarm" ? "#dc2626" : "#d97706",
+            weight: 4,
+            opacity: 0.85
+          }).addTo(map);
+          item = {
+            card: parts.card,
+            elapsedEl: parts.elapsedEl,
+            pointsEl: parts.pointsEl,
+            marker: marker,
+            line: line,
+            createdMs: Date.parse(inc.created_at) || Date.now(),
+            lat: last[0],
+            lng: last[1],
+            data: inc
+          };
+          incidents.set(inc.incident_id, item);
+          if (!knownIds.has(inc.incident_id)) {
+            knownIds.add(inc.incident_id);
+            if (!firstLoad) newIncident = inc.incident_id;
+          }
+        } else {
+          // Mode can never change, but re-apply styling cheaply in case of edits.
+          item.card.className = "card " + mode;
+          item.marker.setLatLng(last);
+          item.line.setLatLngs(coords);
+          item.line.setStyle({ color: mode === "alarm" ? "#dc2626" : "#d97706" });
+          item.lat = last[0];
+          item.lng = last[1];
+          item.data = inc;
+        }
+
+        var pointCount = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs.length : 0;
+        item.pointsEl.textContent = pointCount + (pointCount === 1 ? " point" : " points");
+        item.marker.setPopupContent(
+          "<strong>#" + inc.incident_id + "</strong> (" + (mode === "alarm" ? "ALARM" : "SILENT") + ")<br>" +
+          inc.user_label + "<br>" + (inc.address || "")
+        );
+      });
+
+      countEl.textContent = String(active.length);
+
+      if (active.length === 0) {
+        if (!listEl.querySelector(".empty")) {
+          listEl.appendChild(el("div", "empty", "No active incidents. This page checks for new alerts every 5 seconds."));
+        }
+      } else {
+        var empty = listEl.querySelector(".empty");
+        if (empty) empty.remove();
+      }
+
+      if (newIncident) {
+        var item = incidents.get(newIncident);
+        map.setView([item.lat, item.lng], 17, { animate: true });
+      } else if (firstLoad && active.length > 0) {
+        var bounds = L.latLngBounds([]);
+        incidents.forEach(function (it) { bounds.extend([it.lat, it.lng]); });
+        if (bounds.isValid()) map.fitBounds(bounds.pad(0.3), { maxZoom: 17 });
+      }
+      firstLoad = false;
+
+      // Re-sort cards so alarm incidents appear first, then newest first.
+      var ordered = active.slice().sort(function (a, b) {
+        if (a.mode !== b.mode) return a.mode === "alarm" ? -1 : 1;
+        return Date.parse(b.created_at) - Date.parse(a.created_at);
+      });
+      ordered.forEach(function (inc) {
+        var it = incidents.get(inc.incident_id);
+        if (it) listEl.appendChild(it.card);
+      });
+    }
+
+    function tickElapsed() {
+      var now = Date.now();
+      incidents.forEach(function (item) {
+        item.elapsedEl.textContent = formatElapsed(now - item.createdMs);
+      });
+    }
+    setInterval(tickElapsed, 1000);
+
+    function setOnline(ok, message) {
+      statusPill.textContent = ok ? "Live - checking every 5s" : "Offline - retrying";
+      statusPill.className = "pill " + (ok ? "live" : "offline");
+      if (message) statusPill.title = message;
+    }
+
+    var polling = false;
+    function poll() {
+      if (polling) return;
+      polling = true;
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, 4500);
+      fetch(API_BASE + "/sos/active", { cache: "no-store", signal: controller.signal })
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          if (!Array.isArray(data)) throw new Error("Unexpected response");
+          render(data);
+          setOnline(true, "");
+          updatedPill.textContent = "Updated " + new Date().toLocaleTimeString();
+        })
+        .catch(function (err) {
+          // Keep the last known incidents on screen; just show that the backend is unreachable.
+          setOnline(false, err && err.message ? err.message : "Network error");
+        })
+        .finally(function () {
+          clearTimeout(timer);
+          polling = false;
+        });
+    }
+
+    poll();
+    setInterval(poll, POLL_MS);
+  </script>
+</body>
+</html>

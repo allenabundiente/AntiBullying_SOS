@@ -1,0 +1,259 @@
+// Form used for first-run setup and for editing settings later.
+
+import { useState } from "react";
+import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
+
+import { HOTLINES } from "./HandoffSection";
+import { BigButton } from "./BigButton";
+import { PinField } from "./PinField";
+import { PIN_PATTERN } from "../storage";
+import { colors, spacing } from "../theme";
+import type { UserSettings } from "../types";
+
+interface SettingsFormProps {
+  initial: UserSettings;
+  submitLabel: string;
+  onSave: (settings: UserSettings) => Promise<void>;
+  onCancel?: () => void;
+}
+
+interface FormErrors {
+  label?: string;
+  pin?: string;
+  confirmPin?: string;
+  trustedContact?: string;
+  campusSecurity?: string;
+  barangayDesk?: string;
+}
+
+function phoneError(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const digits = trimmed.replace(/[^\d]/g, "");
+  if (digits.length < 7 || digits.length > 15 || !/^[+\d][\d\s-]*$/.test(trimmed)) {
+    return "Enter a valid number (7-15 digits), or leave this blank.";
+  }
+  return undefined;
+}
+
+export function SettingsForm({ initial, submitLabel, onSave, onCancel }: SettingsFormProps) {
+  const [label, setLabel] = useState(initial.label);
+  const [pin, setPin] = useState(initial.pin);
+  const [confirmPin, setConfirmPin] = useState(initial.pin);
+  const [trustedContact, setTrustedContact] = useState(initial.trustedContact);
+  const [campusSecurity, setCampusSecurity] = useState(initial.campusSecurity);
+  const [barangayDesk, setBarangayDesk] = useState(initial.barangayDesk);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (): Promise<void> => {
+    const nextErrors: FormErrors = {};
+    const cleanLabel = label.trim().replace(/\s+/g, " ");
+    if (!cleanLabel) nextErrors.label = "Enter a display label, for example \"Grade 9 - Ana\".";
+    else if (cleanLabel.length > 60) nextErrors.label = "Keep the label under 60 characters.";
+
+    if (!PIN_PATTERN.test(pin)) nextErrors.pin = "Use 4 to 8 digits.";
+    else if (pin !== confirmPin) nextErrors.confirmPin = "The PINs do not match.";
+
+    const trustedErr = phoneError(trustedContact);
+    if (trustedErr) nextErrors.trustedContact = trustedErr;
+    const campusErr = phoneError(campusSecurity);
+    if (campusErr) nextErrors.campusSecurity = campusErr;
+    const barangayErr = phoneError(barangayDesk);
+    if (barangayErr) nextErrors.barangayDesk = barangayErr;
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setSaving(true);
+    try {
+      await onSave({
+        pin,
+        label: cleanLabel,
+        trustedContact: trustedContact.trim(),
+        campusSecurity: campusSecurity.trim(),
+        barangayDesk: barangayDesk.trim(),
+      });
+    } catch {
+      Alert.alert("Could not save settings", "Device storage is not available. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={styles.form}>
+      <Text style={styles.sectionTitle}>About you</Text>
+      <Text style={styles.fieldLabel}>Display label (shown to responders)</Text>
+      <TextInput
+        value={label}
+        onChangeText={setLabel}
+        placeholder="e.g. Grade 9 - Ana"
+        placeholderTextColor={colors.faint}
+        maxLength={60}
+        autoCapitalize="words"
+        accessibilityLabel="Display label shown to responders"
+        style={styles.input}
+      />
+      {errors.label ? <Text style={styles.error}>{errors.label}</Text> : null}
+
+      <Text style={styles.sectionTitle}>Your SOS PIN</Text>
+      <Text style={styles.help}>
+        You choose this PIN. You need it to stop an SOS. Do not share it. It is stored on this phone only.
+      </Text>
+      <Text style={styles.fieldLabel}>PIN (4 to 8 digits)</Text>
+      <PinField value={pin} onChangeText={setPin} placeholder="Enter PIN" accessibilityLabel="Choose your SOS PIN" />
+      {errors.pin ? <Text style={styles.error}>{errors.pin}</Text> : null}
+      <Text style={styles.fieldLabel}>Confirm PIN</Text>
+      <PinField
+        value={confirmPin}
+        onChangeText={setConfirmPin}
+        placeholder="Repeat PIN"
+        accessibilityLabel="Confirm your SOS PIN"
+      />
+      {errors.confirmPin ? <Text style={styles.error}>{errors.confirmPin}</Text> : null}
+
+      <Text style={styles.sectionTitle}>Contact numbers</Text>
+      <Text style={styles.fieldLabel}>Trusted contact (parent, guardian, or friend)</Text>
+      <TextInput
+        value={trustedContact}
+        onChangeText={setTrustedContact}
+        placeholder="e.g. 09171234567"
+        placeholderTextColor={colors.faint}
+        keyboardType="phone-pad"
+        maxLength={20}
+        accessibilityLabel="Trusted contact phone number"
+        style={styles.input}
+      />
+      {errors.trustedContact ? <Text style={styles.error}>{errors.trustedContact}</Text> : null}
+
+      <Text style={styles.fieldLabel}>School / campus security desk</Text>
+      <TextInput
+        value={campusSecurity}
+        onChangeText={setCampusSecurity}
+        placeholder="e.g. 09181234567"
+        placeholderTextColor={colors.faint}
+        keyboardType="phone-pad"
+        maxLength={20}
+        accessibilityLabel="School or campus security phone number"
+        style={styles.input}
+      />
+      {errors.campusSecurity ? <Text style={styles.error}>{errors.campusSecurity}</Text> : null}
+
+      <Text style={styles.fieldLabel}>Barangay / tanod desk</Text>
+      <TextInput
+        value={barangayDesk}
+        onChangeText={setBarangayDesk}
+        placeholder="e.g. (02) 8123-4567"
+        placeholderTextColor={colors.faint}
+        keyboardType="phone-pad"
+        maxLength={20}
+        accessibilityLabel="Barangay or tanod desk phone number"
+        style={styles.input}
+      />
+      {errors.barangayDesk ? <Text style={styles.error}>{errors.barangayDesk}</Text> : null}
+
+      <View style={styles.hotlineBox}>
+        <Text style={styles.hotlineTitle}>Built-in hotline shortcuts</Text>
+        <Text style={styles.hotlineText}>
+          Call 911 (national emergency){"\n"}
+          Call PNP {HOTLINES.pnpHotline} (Philippine National Police){"\n"}
+          PNP text hotline: {HOTLINES.pnpSms}
+        </Text>
+        <Text style={styles.hotlineNote}>
+          These shortcuts are always on the home screen. The app opens your dialer or SMS app; it never calls by itself.
+        </Text>
+      </View>
+
+      <BigButton
+        label={saving ? "Saving..." : submitLabel}
+        onPress={() => {
+          void submit();
+        }}
+        disabled={saving}
+        accessibilityLabel={submitLabel}
+        style={styles.submit}
+      />
+      {onCancel ? (
+        <BigButton
+          label="Cancel"
+          variant="outline"
+          compact
+          onPress={onCancel}
+          accessibilityLabel="Cancel and go back"
+          style={styles.cancel}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  form: {
+    gap: spacing.xs,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: colors.text,
+    marginTop: spacing.lg,
+  },
+  fieldLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.muted,
+    marginTop: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  help: {
+    fontSize: 13,
+    color: colors.faint,
+    lineHeight: 18,
+  },
+  input: {
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.card,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    fontSize: 17,
+    color: colors.text,
+    minHeight: 52,
+  },
+  error: {
+    color: colors.errorText,
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: spacing.xs,
+  },
+  hotlineBox: {
+    backgroundColor: colors.warningBg,
+    borderRadius: 12,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  hotlineTitle: {
+    fontWeight: "800",
+    color: colors.warningText,
+    marginBottom: spacing.xs,
+  },
+  hotlineText: {
+    color: colors.warningText,
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: "600",
+  },
+  hotlineNote: {
+    color: colors.warningText,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: spacing.sm,
+  },
+  submit: {
+    marginTop: spacing.xl,
+  },
+  cancel: {
+    marginTop: spacing.sm,
+  },
+});

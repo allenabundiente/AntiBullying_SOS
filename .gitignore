@@ -1,0 +1,13 @@
+# Python backend
+backend/.venv/
+__pycache__/
+*.pyc
+backend/.env
+backend/sos.db
+backend/sos.db-*
+
+# Mobile app
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/.env
