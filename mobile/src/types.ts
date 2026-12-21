@@ -14,6 +14,8 @@ export interface UserSettings {
   campusSecurity: string;
   /** Barangay / tanod desk number. */
   barangayDesk: string;
+  /** Optional student ID number. Only sent when the student taps "Attach ID". */
+  studentId: string;
 }
 
 export interface GeoPoint {
@@ -34,6 +36,7 @@ export interface Incident {
   incident_id: string;
   user_label: string;
   mode: SosMode;
+  is_drill: boolean;
   status: IncidentStatus;
   address: string;
   maps_link: string;
@@ -42,6 +45,26 @@ export interface Incident {
   created_at: string;
   resolved_at: string | null;
   breadcrumbs: Breadcrumb[];
+  identity?: IdentityInfo;
+}
+
+export type IdentityStatus = "none" | "pending" | "verified" | "rejected";
+export type IdentityIdType = "student_id" | "school_id" | "other";
+
+export interface IdentityInfo {
+  status: IdentityStatus;
+  provider: string | null;
+  id_type: string | null;
+  reference_masked: string | null;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+}
+
+export interface IdentitySubmitRequest {
+  id_type: IdentityIdType;
+  id_reference: string;
+  consent: true;
+  resolve_token: string;
 }
 
 export interface StartSosRequest {
@@ -50,6 +73,7 @@ export interface StartSosRequest {
   lat: number;
   lng: number;
   pin: string;
+  is_drill: boolean;
 }
 
 export interface StartSosResponse {
@@ -75,4 +99,46 @@ export interface ResolveResponse {
   incident_id: string;
   status: "RESOLVED";
   resolved_at: string;
+}
+
+export interface StudentProfile {
+  username: string;
+  display_name: string;
+  label: string;
+  student_id: string | null;
+  trusted_contact: string | null;
+  campus_security: string | null;
+  barangay_desk: string | null;
+}
+
+export interface StudentLoginResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  role: "student";
+  profile: StudentProfile;
+}
+
+export interface NearbyPlace {
+  name: string;
+  address: string | null;
+  distance_m: number;
+  lat: number;
+  lng: number;
+  osm_link: string;
+  source: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  lat?: number;
+  lng?: number;
+}
+
+export interface ChatResponse {
+  reply: string;
+  mode: "gemini" | "guide";
+  emergency: boolean;
+  nearby: NearbyPlace[];
+  disclaimer: string;
 }

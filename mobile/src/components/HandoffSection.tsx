@@ -60,7 +60,7 @@ export function HandoffSection({ settings }: HandoffSectionProps) {
       // Best-effort location for the message. The SMS still works without it.
       const point = await getQuickPoint();
       const body = point
-        ? `SOS (Non-Emergency Demo Software): I need help. My location: ${osmLink(point.lat, point.lng)}`
+        ? `SOS (Non-Emergency Demo Software): I need help. My location: ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)} - ${osmLink(point.lat, point.lng)}`
         : "SOS (Non-Emergency Demo Software): I need help. Please call me.";
       // iOS expects "&body=" after the number, Android expects "?body=".
       const separator = Platform.OS === "ios" ? "&" : "?";
@@ -135,7 +135,7 @@ export function HandoffSection({ settings }: HandoffSectionProps) {
         label={sendingSms ? "Opening SMS..." : "SMS Trusted Contact"}
         sublabel={
           settings.trustedContact.trim()
-            ? `To ${settings.trustedContact.trim()} - message includes your map link when location is on`
+            ? `To ${settings.trustedContact.trim()} - message includes your coordinates and map link when location is on`
             : "No trusted contact saved yet - add one in Settings"
         }
         accessibilityLabel="Send SMS to trusted contact"

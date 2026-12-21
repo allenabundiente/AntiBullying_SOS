@@ -18,7 +18,11 @@ export type SosPhase = "idle" | "starting" | "active";
 export interface ActiveIncident {
   /** null while the server has not accepted the SOS yet (offline start). */
   incidentId: string | null;
+  /** One-time secret from the server. Needed to resolve or attach an ID. */
+  resolveToken: string | null;
   mode: SosMode;
+  /** True for a practice run: the server sends no Telegram/ntfy alerts. */
+  isDrill: boolean;
   startedAt: number;
   address: string | null;
   mapsLink: string | null;
@@ -45,7 +49,7 @@ export interface SosController {
   incident: ActiveIncident | null;
   /** Last error or info message for the home screen. */
   notice: string | null;
-  start: (mode: SosMode) => Promise<StartResult>;
+  start: (mode: SosMode, isDrill?: boolean) => Promise<StartResult>;
   resolve: (pin: string) => Promise<ResolveResult>;
   dismissNotice: () => void;
 }
@@ -187,10 +191,12 @@ export function useSOS(settings: UserSettings | null): SosController {
           lat: entry.lat,
           lng: entry.lng,
           pin: currentSettings.pin,
+          is_drill: current.isDrill,
         });
         if (phaseRef.current !== "active") return;
         patchIncident({
           incidentId: response.incident_id,
+          resolveToken: response.resolve_token || null,
           address: response.address,
           mapsLink: response.maps_link,
           offline: false,
@@ -261,7 +267,7 @@ export function useSOS(settings: UserSettings | null): SosController {
   }, [attemptStart, flushQueue, handleRemoteEnd, patchIncident, pushQueue, sendOne, setNotice]);
 
   const start = useCallback(
-    async (mode: SosMode): Promise<StartResult> => {
+    async (mode: SosMode, isDrill = false): Promise<StartResult> => {
       if (phaseRef.current !== "idle") {
         return { ok: false, message: "An SOS is already active." };
       }
@@ -297,7 +303,9 @@ export function useSOS(settings: UserSettings | null): SosController {
       queueRef.current = [];
       applyIncident({
         incidentId: null,
+        resolveToken: null,
         mode,
+        isDrill,
         startedAt: Date.now(),
         address: null,
         mapsLink: null,
@@ -344,8 +352,15 @@ export function useSOS(settings: UserSettings | null): SosController {
         return { ok: true };
       }
 
+      if (!current.resolveToken) {
+        return {
+          ok: false,
+          message: "Cannot stop the SOS. Check your connection, or call for help below.",
+        };
+      }
+
       try {
-        await resolveSos(current.incidentId, cleaned);
+        await resolveSos(current.incidentId, cleaned, current.resolveToken);
         stopAll();
         return { ok: true };
       } catch (error) {

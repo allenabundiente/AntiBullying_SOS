@@ -1,13 +1,20 @@
 // Typed API client for the Anti-Bullying SOS backend.
 // Every call handles network errors, timeouts and non-2xx responses.
 
+import { getDeviceId } from "./storage";
 import type {
+  ChatRequest,
+  ChatResponse,
   GeoPoint,
+  IdentityInfo,
+  IdentitySubmitRequest,
   Incident,
   LocationUpdateResponse,
+  NearbyPlace,
   ResolveResponse,
   StartSosRequest,
   StartSosResponse,
+  StudentLoginResponse,
 } from "./types";
 
 const DEFAULT_API_URL = "http://localhost:8000";
@@ -71,9 +78,11 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
 
   let response: Response;
   try {
+    const headers: Record<string, string> = { "X-Device-ID": await getDeviceId() };
+    if (options.body !== undefined) headers["Content-Type"] = "application/json";
     response = await fetch(`${API_URL}${path}`, {
       method: options.method,
-      headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: controller.signal,
     });
@@ -141,11 +150,11 @@ export async function sendLocation(incidentId: string, point: GeoPoint): Promise
   return { ok: data.ok, points_recorded: data.points_recorded };
 }
 
-/** POST /sos/{id}/resolve - stop the incident after PIN verification. */
-export async function resolveSos(incidentId: string, pin: string): Promise<ResolveResponse> {
+/** POST /sos/{id}/resolve - stop the incident after PIN and resolve_token checks. */
+export async function resolveSos(incidentId: string, pin: string, resolveToken: string): Promise<ResolveResponse> {
   const data = await request<unknown>(`/sos/${encodeURIComponent(incidentId)}/resolve`, {
     method: "POST",
-    body: { pin },
+    body: { pin, resolve_token: resolveToken },
   });
   if (!isRecord(data) || data.status !== "RESOLVED") {
     throw new ApiError("The server sent an unexpected response.", null, false, null);
@@ -154,6 +163,52 @@ export async function resolveSos(incidentId: string, pin: string): Promise<Resol
     incident_id: assertStringField(data, "incident_id"),
     status: "RESOLVED",
     resolved_at: typeof data.resolved_at === "string" ? data.resolved_at : "",
+  };
+}
+
+/** POST /sos/{id}/identity - attach an optional ID reference for responder review. */
+export async function submitIdentity(incidentId: string, payload: IdentitySubmitRequest): Promise<IdentityInfo> {
+  const data = await request<unknown>(`/sos/${encodeURIComponent(incidentId)}/identity`, {
+    method: "POST",
+    body: payload,
+  });
+  if (!isRecord(data) || typeof data.status !== "string") {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return data as unknown as IdentityInfo;
+}
+
+/** POST /auth/student-login - load a seeded test student profile. */
+export async function studentLogin(username: string, pin: string): Promise<StudentLoginResponse> {
+  const data = await request<unknown>("/auth/student-login", {
+    method: "POST",
+    body: { username, pin },
+  });
+  if (!isRecord(data) || data.role !== "student" || !isRecord(data.profile)) {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  if (typeof data.profile.label !== "string") {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return data as unknown as StudentLoginResponse;
+}
+
+/** POST /chat - ask the student safety chat. Never stored on the server. */
+export async function askChat(payload: ChatRequest): Promise<ChatResponse> {
+  const data = await request<unknown>("/chat", { method: "POST", body: payload, timeoutMs: 30000 });
+  if (!isRecord(data) || typeof data.reply !== "string" || typeof data.mode !== "string") {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  const nearby = Array.isArray(data.nearby) ? (data.nearby as NearbyPlace[]) : [];
+  return {
+    reply: data.reply,
+    mode: data.mode === "gemini" ? "gemini" : "guide",
+    emergency: data.emergency === true,
+    nearby,
+    disclaimer:
+      typeof data.disclaimer === "string"
+        ? data.disclaimer
+        : "This chat gives general guidance, not medical or legal advice.",
   };
 }
 

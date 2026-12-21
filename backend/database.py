@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     event,
 )
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -49,6 +51,7 @@ class Incident(Base):
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
     user_label: Mapped[str] = mapped_column(String(80), nullable=False)
     mode: Mapped[str] = mapped_column(String(8), nullable=False)  # "silent" | "alarm"
+    is_drill: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     status: Mapped[str] = mapped_column(String(8), nullable=False, default="ACTIVE")
     pin_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     # SHA-256 of the one-time resolve token returned by POST /sos/start.
@@ -61,12 +64,40 @@ class Incident(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Optional identity check. Only the masked reference is stored; the full
+    # student ID number is never saved in the database.
+    identity_status: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    identity_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    identity_id_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    identity_reference_masked: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    identity_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    identity_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     breadcrumbs: Mapped[list["Breadcrumb"]] = relationship(
         back_populates="incident",
         cascade="all, delete-orphan",
         order_by="Breadcrumb.created_at",
     )
+
+
+class Account(Base):
+    """Test / demo accounts for responders and students. Passwords and PINs are bcrypt hashes."""
+
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)  # "responder" | "student"
+    display_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    secret_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Student profile fields (null for responders).
+    label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    student_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    trusted_contact: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    campus_security: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    barangay_desk: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
 class Breadcrumb(Base):
@@ -112,9 +143,30 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    # Small forward-only migration for SQLite databases made by older versions.
+    identity_columns = {
+        "identity_status": "VARCHAR(16) NOT NULL DEFAULT 'none'",
+        "identity_provider": "VARCHAR(32)",
+        "identity_id_type": "VARCHAR(32)",
+        "identity_reference_masked": "VARCHAR(64)",
+        "identity_submitted_at": "DATETIME",
+        "identity_reviewed_at": "DATETIME",
+        "is_drill": "BOOLEAN NOT NULL DEFAULT 0",
+    }
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            existing = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(incidents)")}
+            for name, ddl in identity_columns.items():
+                if name not in existing:
+                    try:
+                        connection.exec_driver_sql(f"ALTER TABLE incidents ADD COLUMN {name} {ddl}")
+                    except OperationalError:
+                        # Another process added the column at the same moment.
+                        pass
 
 
 def purge_expired_data(session: Session, retention_hours: float) -> dict[str, int]:
+    # Identity fields live on the incident row, so they are removed with it.
     """Delete breadcrumbs and resolved incidents older than the retention window.
 
     Philippine Data Privacy Act (RA 10173) awareness: location history is only

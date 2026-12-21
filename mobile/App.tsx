@@ -1,28 +1,64 @@
 // Anti-Bullying SOS - Non-Emergency Demo Software (student prototype, Philippines).
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, SafeAreaView, StatusBar, StyleSheet, Text, View } from "react-native";
 
 import { Banner } from "./src/components/Banner";
+import { CancelWindow } from "./src/components/CancelWindow";
 import { useSettings } from "./src/hooks/useSettings";
 import { useSOS, type ResolveResult } from "./src/hooks/useSOS";
 import { ActiveScreen } from "./src/screens/ActiveScreen";
+import { ChatScreen } from "./src/screens/ChatScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { SetupScreen } from "./src/screens/SetupScreen";
 import { colors, spacing } from "./src/theme";
 import type { SosMode, UserSettings } from "./src/types";
 
-type PlainScreen = "home" | "settings";
+type PlainScreen = "home" | "settings" | "chat";
+
+/** Seconds the student has to cancel before the SOS starts. */
+const CANCEL_WINDOW_SECONDS = 3;
+
+interface PendingStart {
+  mode: SosMode;
+  isDrill: boolean;
+  secondsLeft: number;
+}
 
 export default function App() {
   const { settings, loading, save } = useSettings();
   const sos = useSOS(settings);
   const [screen, setScreen] = useState<PlainScreen>("home");
+  const [pendingStart, setPendingStart] = useState<PendingStart | null>(null);
 
-  const handleStart = (mode: SosMode): void => {
+  // Keep the latest start function in a ref so the countdown timer is not reset
+  // by unrelated re-renders.
+  const startRef = useRef(sos.start);
+  useEffect(() => {
+    startRef.current = sos.start;
+  }, [sos.start]);
+
+  useEffect(() => {
+    if (!pendingStart) return;
+    if (pendingStart.secondsLeft <= 0) {
+      const { mode, isDrill } = pendingStart;
+      setPendingStart(null);
+      void startRef.current(mode, isDrill);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPendingStart((current) =>
+        current ? { ...current, secondsLeft: Math.max(0, current.secondsLeft - 1) } : null
+      );
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [pendingStart]);
+
+  const handleStart = (mode: SosMode, isDrill: boolean): void => {
+    if (sos.phase !== "idle") return;
     setScreen("home");
-    void sos.start(mode);
+    setPendingStart({ mode, isDrill, secondsLeft: CANCEL_WINDOW_SECONDS });
   };
 
   const saveAndGoHome = async (next: UserSettings): Promise<void> => {
@@ -40,6 +76,15 @@ export default function App() {
     );
   } else if (!settings) {
     content = <SetupScreen onSave={saveAndGoHome} />;
+  } else if (pendingStart) {
+    content = (
+      <CancelWindow
+        mode={pendingStart.mode}
+        isDrill={pendingStart.isDrill}
+        secondsLeft={pendingStart.secondsLeft}
+        onCancel={() => setPendingStart(null)}
+      />
+    );
   } else if (sos.phase === "starting") {
     content = (
       <View style={styles.center} accessibilityLiveRegion="polite">
@@ -64,6 +109,8 @@ export default function App() {
         onClose={() => setScreen("home")}
       />
     );
+  } else if (screen === "chat") {
+    content = <ChatScreen settings={settings} onClose={() => setScreen("home")} />;
   } else {
     content = (
       <HomeScreen
@@ -72,6 +119,7 @@ export default function App() {
         starting={sos.phase !== "idle"}
         onStart={handleStart}
         onOpenSettings={() => setScreen("settings")}
+        onOpenChat={() => setScreen("chat")}
         onDismissNotice={sos.dismissNotice}
       />
     );

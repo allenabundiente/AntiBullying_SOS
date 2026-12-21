@@ -3,6 +3,7 @@
 import { ScrollView, StyleSheet, Text } from "react-native";
 
 import { SettingsForm } from "../components/SettingsForm";
+import { StudentAccountLogin } from "../components/StudentAccountLogin";
 import { EMPTY_SETTINGS } from "../storage";
 import { colors, spacing } from "../theme";
 import type { UserSettings } from "../types";
@@ -19,6 +20,8 @@ export function SetupScreen({ onSave }: SetupScreenProps) {
         Enter your details once. They are stored only on this phone, in the device’s secure storage.
         You can change them later in Settings.
       </Text>
+      <StudentAccountLogin onSignedIn={onSave} />
+      <Text style={styles.orText}>Or set up manually:</Text>
       <SettingsForm initial={EMPTY_SETTINGS} submitLabel="Save & Continue" onSave={onSave} />
     </ScrollView>
   );
@@ -39,5 +42,12 @@ const styles = StyleSheet.create({
     color: colors.muted,
     lineHeight: 20,
     marginTop: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  orText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: colors.muted,
+    marginBottom: spacing.xs,
   },
 });

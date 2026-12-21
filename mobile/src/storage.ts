@@ -1,10 +1,36 @@
 // Secure storage for the student's settings (PIN, label, contact numbers).
 
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 
 import type { UserSettings } from "./types";
 
+// Native builds keep data in Keychain / Android Keystore. The browser preview
+// falls back to localStorage because SecureStore is not available on web.
+const IS_WEB = Platform.OS === "web";
+
+async function readStored(key: string): Promise<string | null> {
+  if (IS_WEB) {
+    try {
+      return globalThis.localStorage ? globalThis.localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  }
+  return SecureStore.getItemAsync(key);
+}
+
+async function writeStored(key: string, value: string): Promise<void> {
+  if (IS_WEB) {
+    if (!globalThis.localStorage) throw new Error("Browser storage is not available.");
+    globalThis.localStorage.setItem(key, value);
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
 const SETTINGS_KEY = "bullying_sos_settings_v1";
+const DEVICE_ID_KEY = "bullying_sos_device_id_v1";
 
 export const PIN_PATTERN = /^\d{4,8}$/;
 export const EMPTY_SETTINGS: UserSettings = {
@@ -13,6 +39,7 @@ export const EMPTY_SETTINGS: UserSettings = {
   trustedContact: "",
   campusSecurity: "",
   barangayDesk: "",
+  studentId: "",
 };
 
 function isString(value: unknown): value is string {
@@ -35,6 +62,7 @@ function parseSettings(raw: string): UserSettings | null {
       trustedContact: isString(record.trustedContact) ? record.trustedContact : "",
       campusSecurity: isString(record.campusSecurity) ? record.campusSecurity : "",
       barangayDesk: isString(record.barangayDesk) ? record.barangayDesk : "",
+      studentId: isString(record.studentId) ? record.studentId : "",
     };
     return isCompleteSettings(settings) ? settings : null;
   } catch {
@@ -45,7 +73,7 @@ function parseSettings(raw: string): UserSettings | null {
 /** Load settings from SecureStore. Returns null on first run or when storage fails. */
 export async function loadSettings(): Promise<UserSettings | null> {
   try {
-    const raw = await SecureStore.getItemAsync(SETTINGS_KEY);
+    const raw = await readStored(SETTINGS_KEY);
     if (!raw) return null;
     return parseSettings(raw);
   } catch {
@@ -55,5 +83,43 @@ export async function loadSettings(): Promise<UserSettings | null> {
 
 /** Save settings to SecureStore. Throws when the device storage is unavailable. */
 export async function saveSettings(settings: UserSettings): Promise<void> {
-  await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(settings));
+  await writeStored(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+let cachedDeviceId: string | null = null;
+
+function randomId(): string {
+  const cryptoApi = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
+    return cryptoApi.randomUUID().replace(/-/g, "");
+  }
+  let id = "";
+  for (let i = 0; i < 4; i += 1) {
+    id += Math.floor(Math.random() * 0xffffffff)
+      .toString(16)
+      .padStart(8, "0");
+  }
+  return id;
+}
+
+/** Stable random ID for this install. Lets the server rate-limit each phone. */
+export async function getDeviceId(): Promise<string> {
+  if (cachedDeviceId) return cachedDeviceId;
+  try {
+    const stored = await readStored(DEVICE_ID_KEY);
+    if (stored && stored.length >= 8) {
+      cachedDeviceId = stored;
+      return stored;
+    }
+  } catch {
+    // Fall through to a session-only ID when secure storage is unavailable.
+  }
+  const created = randomId();
+  cachedDeviceId = created;
+  try {
+    await writeStored(DEVICE_ID_KEY, created);
+  } catch {
+    // Keep the session-only ID.
+  }
+  return created;
 }

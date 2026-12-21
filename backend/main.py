@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import logging
 import math
 import os
@@ -41,6 +42,9 @@ load_dotenv(BASE_DIR / ".env")
 
 # database.py reads DATABASE_URL at import time, so import it after load_dotenv.
 import database as db  # noqa: E402
+import auth  # noqa: E402
+from chatbot import DISCLAIMER as CHAT_DISCLAIMER, answer_question  # noqa: E402
+from identity import get_provider, mask_reference  # noqa: E402
 from notifications import (  # noqa: E402
     build_alert_text,
     maps_link,
@@ -70,10 +74,21 @@ def env_float(name: str, default: float) -> float:
         return default
 
 
+def env_bool(name: str, default: bool) -> bool:
+    raw = (os.getenv(name) or "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 START_RATE_LIMIT = env_int("START_RATE_LIMIT_PER_MINUTE", 5)
 RETENTION_HOURS = env_float("BREADCRUMB_RETENTION_HOURS", 24.0)
 RESOLVE_MAX_ATTEMPTS = env_int("RESOLVE_MAX_ATTEMPTS", 5)
 RESOLVE_LOCKOUT_SECONDS = env_int("RESOLVE_LOCKOUT_SECONDS", 60)
+REDACT_LABELS = env_bool("REDACT_LABEL_IN_ALERTS", False)
+TRUST_PROXY_HEADERS = env_bool("TRUST_PROXY_HEADERS", False)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -115,6 +130,8 @@ class SlidingWindowLimiter:
 
 
 start_limiter = SlidingWindowLimiter(limit=START_RATE_LIMIT, window_seconds=60.0)
+login_limiter = SlidingWindowLimiter(limit=env_int("LOGIN_RATE_LIMIT_PER_MINUTE", 10), window_seconds=60.0)
+chat_limiter = SlidingWindowLimiter(limit=env_int("CHAT_RATE_LIMIT_PER_MINUTE", 12), window_seconds=60.0)
 
 
 # --------------------------------------------------------------------------- #
@@ -133,6 +150,31 @@ def get_session() -> AsyncIterator[Session]:
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
+def require_responder(request: Request) -> dict[str, object]:
+    """Allow only requests with a valid responder Bearer token."""
+    header = request.headers.get("authorization") or ""
+    parts = header.split()
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail="Responder login required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    claims = auth.verify_access_token(parts[1])
+    if claims is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Session is invalid or expired. Sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if claims.get("role") != "responder":
+        raise HTTPException(status_code=403, detail="Responder access required")
+    return claims
+
+
+ResponderDep = Annotated[dict[str, object], Depends(require_responder)]
+
+
 # --------------------------------------------------------------------------- #
 # Schemas
 # --------------------------------------------------------------------------- #
@@ -144,6 +186,7 @@ class SOSStartRequest(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
     pin: str = Field(min_length=4, max_length=8, pattern=r"^\d{4,8}$")
+    is_drill: bool = False
 
     @field_validator("user_label")
     @classmethod
@@ -175,6 +218,7 @@ class LocationUpdateResponse(BaseModel):
 
 class ResolveRequest(BaseModel):
     pin: str = Field(min_length=1, max_length=32)
+    resolve_token: str = Field(min_length=16, max_length=128)
 
 
 class ResolveResponse(BaseModel):
@@ -190,10 +234,114 @@ class BreadcrumbOut(BaseModel):
     ts: str
 
 
+class IdentityOut(BaseModel):
+    status: Literal["none", "pending", "verified", "rejected"]
+    provider: str | None
+    id_type: str | None
+    reference_masked: str | None
+    submitted_at: str | None
+    reviewed_at: str | None
+
+
+class IdentitySubmitRequest(BaseModel):
+    id_type: Literal["student_id", "school_id", "other"]
+    id_reference: str = Field(min_length=3, max_length=40)
+    consent: bool
+    provider: str | None = Field(default=None, max_length=32)
+    resolve_token: str = Field(min_length=16, max_length=128)
+
+    @field_validator("id_reference")
+    @classmethod
+    def _clean_reference(cls, value: str) -> str:
+        cleaned = "".join(value.split())
+        if not cleaned or not cleaned.replace("-", "").isalnum():
+            raise ValueError("Use letters, numbers and dashes only")
+        return cleaned.upper()
+
+    @field_validator("consent")
+    @classmethod
+    def _require_consent(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Consent is required to attach an ID")
+        return value
+
+
+class IdentityReviewRequest(BaseModel):
+    decision: Literal["verified", "rejected"]
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"]
+    expires_in: int
+    role: Literal["responder"]
+
+
+class StudentLoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    pin: str = Field(min_length=1, max_length=32)
+
+
+class StudentProfile(BaseModel):
+    username: str
+    display_name: str
+    label: str
+    student_id: str | None
+    trusted_contact: str | None
+    campus_security: str | None
+    barangay_desk: str | None
+
+
+class StudentLoginResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"]
+    expires_in: int
+    role: Literal["student"]
+    profile: StudentProfile
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=2, max_length=500)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+    @field_validator("message")
+    @classmethod
+    def _clean_message(cls, value: str) -> str:
+        cleaned = " ".join("".join(ch for ch in value if ch.isprintable()).split())
+        if len(cleaned) < 2:
+            raise ValueError("message must have at least 2 characters")
+        return cleaned
+
+
+class NearbyPlaceOut(BaseModel):
+    name: str
+    address: str | None
+    distance_m: int
+    lat: float
+    lng: float
+    osm_link: str
+    source: str
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    mode: Literal["gemini", "guide"]
+    emergency: bool
+    nearby: list[NearbyPlaceOut]
+    disclaimer: str
+
+
 class IncidentOut(BaseModel):
     incident_id: str
     user_label: str
     mode: Literal["silent", "alarm"]
+    is_drill: bool
     status: Literal["ACTIVE", "RESOLVED"]
     address: str
     maps_link: str
@@ -202,12 +350,15 @@ class IncidentOut(BaseModel):
     created_at: str
     resolved_at: str | None
     breadcrumbs: list[BreadcrumbOut]
+    identity: IdentityOut
 
 
 class HealthResponse(BaseModel):
     status: str
     time: str
     database: str
+    identity_provider: str
+    face_match: bool
 
 
 # --------------------------------------------------------------------------- #
@@ -226,6 +377,7 @@ def incident_to_out(incident: db.Incident, include_breadcrumbs: bool = True) -> 
         incident_id=incident.id,
         user_label=incident.user_label,
         mode="alarm" if incident.mode == "alarm" else "silent",
+        is_drill=bool(incident.is_drill),
         status="RESOLVED" if incident.status == "RESOLVED" else "ACTIVE",
         address=incident.address,
         maps_link=incident.maps_link,
@@ -234,6 +386,19 @@ def incident_to_out(incident: db.Incident, include_breadcrumbs: bool = True) -> 
         created_at=db.iso_utc(incident.created_at) or "",
         resolved_at=db.iso_utc(incident.resolved_at),
         breadcrumbs=points,
+        identity=identity_out(incident),
+    )
+
+
+def identity_out(incident: db.Incident) -> IdentityOut:
+    status = incident.identity_status if incident.identity_status in ("none", "pending", "verified", "rejected") else "none"
+    return IdentityOut(
+        status=status,
+        provider=incident.identity_provider,
+        id_type=incident.identity_id_type,
+        reference_masked=incident.identity_reference_masked,
+        submitted_at=db.iso_utc(incident.identity_submitted_at),
+        reviewed_at=db.iso_utc(incident.identity_reviewed_at),
     )
 
 
@@ -246,9 +411,31 @@ def new_incident_id(session: Session) -> str:
 
 
 def client_ip(request: Request) -> str:
+    # X-Forwarded-For is trusted only when the server runs behind a known proxy.
+    if TRUST_PROXY_HEADERS:
+        forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if forwarded:
+            return forwarded
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
+
+
+def resolve_token_matches(incident: db.Incident, token: str) -> bool:
+    """Compare a plain resolve token with the stored SHA-256 hash."""
+    if not incident.resolve_token_hash or not token:
+        return False
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(digest, incident.resolve_token_hash)
+
+
+def rate_limit_key(request: Request) -> str:
+    """Limit each app install separately, so one school NAT does not block all students."""
+    ip = client_ip(request)
+    device = "".join(ch for ch in (request.headers.get("x-device-id") or "") if ch.isalnum() or ch in "-_")
+    if 8 <= len(device) <= 64:
+        return f"dev:{device}|ip:{ip}"
+    return f"ip:{ip}"
 
 
 # --------------------------------------------------------------------------- #
@@ -285,6 +472,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         "configured" if os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID") else "off",
         "configured" if os.getenv("NTFY_TOPIC") else "off",
     )
+    if not auth.login_configured():
+        logger.warning("Responder login is off: set RESPONDER_PASSWORD or RESPONDER_PASSWORD_HASH in backend/.env")
+    elif auth.JWT_SECRET_IS_EPHEMERAL:
+        logger.warning("JWT_SECRET is not set: responder sessions end when the server restarts")
     task = asyncio.create_task(_purge_task())
     try:
         yield
@@ -341,6 +532,8 @@ def health() -> HealthResponse:
         status="ok" if database_status == "ok" else "degraded",
         time=db.iso_utc(db.utcnow()) or "",
         database=database_status,
+        identity_provider=get_provider(None).name,
+        face_match=False,
     )
 
 
@@ -353,9 +546,130 @@ def dashboard() -> FileResponse:
     )
 
 
+@app.post("/chat", response_model=ChatResponse)
+async def chat(payload: ChatRequest, request: Request) -> ChatResponse:
+    """Student safety chat. Public, rate-limited, and never stored in the database."""
+    allowed, retry_after = chat_limiter.check(rate_limit_key(request))
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many chat messages. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    lat = payload.lat if payload.lat is not None and payload.lng is not None else None
+    lng = payload.lng if payload.lat is not None and payload.lng is not None else None
+    result = await answer_question(payload.message, lat, lng)
+    logger.info(
+        "Chat answered: mode=%s emergency=%s nearby=%d",
+        result["mode"],
+        result["emergency"],
+        len(result["nearby"]),
+    )
+    return ChatResponse(
+        reply=result["reply"],
+        mode=result["mode"],
+        emergency=bool(result["emergency"]),
+        nearby=[NearbyPlaceOut(**place) for place in result["nearby"]],
+        disclaimer=CHAT_DISCLAIMER,
+    )
+
+
+@app.post("/auth/login", response_model=LoginResponse)
+def responder_login(payload: LoginRequest, request: Request, session: SessionDep) -> LoginResponse:
+    allowed, retry_after = login_limiter.check(client_ip(request))
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many login attempts. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    username = payload.username.strip().lower()
+    account = session.execute(
+        select(db.Account).where(
+            db.Account.username == username,
+            db.Account.role == "responder",
+            db.Account.active.is_(True),
+        )
+    ).scalar_one_or_none()
+    has_responders = account is not None or session.execute(
+        select(db.Account.id).where(db.Account.role == "responder", db.Account.active.is_(True))
+    ).first() is not None
+
+    if account is not None:
+        if not auth.verify_secret(payload.password, account.secret_hash):
+            logger.warning("Responder login failed from %s", client_ip(request))
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+        token, expires_in = auth.create_access_token(account.username, "responder")
+        return LoginResponse(access_token=token, token_type="bearer", expires_in=expires_in, role="responder")
+
+    if auth.login_configured():
+        if not auth.verify_credentials(payload.username, payload.password):
+            logger.warning("Responder login failed from %s", client_ip(request))
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+        token, expires_in = auth.create_access_token(payload.username.strip(), "responder")
+        return LoginResponse(access_token=token, token_type="bearer", expires_in=expires_in, role="responder")
+
+    if not has_responders:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Responder login is not configured. Run backend/scripts/seed_test_accounts.py "
+                "or set RESPONDER_PASSWORD in backend/.env."
+            ),
+        )
+    logger.warning("Responder login failed from %s", client_ip(request))
+    raise HTTPException(status_code=401, detail="Invalid username or password.")
+
+
+@app.post("/auth/student-login", response_model=StudentLoginResponse)
+def student_login(payload: StudentLoginRequest, request: Request, session: SessionDep) -> StudentLoginResponse:
+    """Sign in with a seeded test student account. Returns the profile for the app."""
+    allowed, retry_after = login_limiter.check(client_ip(request))
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many login attempts. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    username = payload.username.strip().lower()
+    account = session.execute(
+        select(db.Account).where(
+            db.Account.username == username,
+            db.Account.role == "student",
+            db.Account.active.is_(True),
+        )
+    ).scalar_one_or_none()
+    has_students = session.execute(
+        select(db.Account.id).where(db.Account.role == "student", db.Account.active.is_(True))
+    ).first() is not None
+    if account is None:
+        if not has_students:
+            raise HTTPException(
+                status_code=503,
+                detail="Student login is not configured. Run backend/scripts/seed_test_accounts.py.",
+            )
+        raise HTTPException(status_code=401, detail="Invalid username or PIN.")
+    if not auth.verify_secret(payload.pin, account.secret_hash):
+        logger.warning("Student login failed from %s", client_ip(request))
+        raise HTTPException(status_code=401, detail="Invalid username or PIN.")
+    token, expires_in = auth.create_access_token(account.username, "student")
+    profile = StudentProfile(
+        username=account.username,
+        display_name=account.display_name,
+        label=account.label or account.display_name,
+        student_id=account.student_id,
+        trusted_contact=account.trusted_contact,
+        campus_security=account.campus_security,
+        barangay_desk=account.barangay_desk,
+    )
+    return StudentLoginResponse(
+        access_token=token, token_type="bearer", expires_in=expires_in, role="student", profile=profile
+    )
+
+
 @app.post("/sos/start", response_model=SOSStartResponse, status_code=201)
 async def start_sos(payload: SOSStartRequest, request: Request, session: SessionDep) -> SOSStartResponse:
-    allowed, retry_after = start_limiter.check(client_ip(request))
+    allowed, retry_after = start_limiter.check(rate_limit_key(request))
     if not allowed:
         raise HTTPException(
             status_code=429,
@@ -373,6 +687,7 @@ async def start_sos(payload: SOSStartRequest, request: Request, session: Session
         id=incident_id,
         user_label=payload.user_label,
         mode=payload.mode,
+        is_drill=payload.is_drill,
         status="ACTIVE",
         pin_hash=pwd_context.hash(payload.pin),
         address=address,
@@ -390,16 +705,22 @@ async def start_sos(payload: SOSStartRequest, request: Request, session: Session
     session.add(incident)
     session.commit()
 
-    alert_text = build_alert_text(payload.mode, incident_id, payload.user_label, address, link)
-    title = "SOS - ALARM" if payload.mode == "alarm" else "SOS - SILENT"
-    # Failures inside notifications are logged and swallowed; the incident stays recorded.
-    await notify_all(
-        alert_text,
-        title=title,
-        priority="urgent" if payload.mode == "alarm" else "high",
-        tags="rotating_light",
-    )
-    logger.info("SOS started: id=%s mode=%s", incident_id, payload.mode)
+    if payload.is_drill:
+        # Test drills never send Telegram or ntfy alerts.
+        logger.info("Test drill started: id=%s mode=%s (no alerts sent)", incident_id, payload.mode)
+    else:
+        alert_text = build_alert_text(
+            payload.mode, incident_id, payload.user_label, address, link, redact_label=REDACT_LABELS
+        )
+        title = "SOS - ALARM" if payload.mode == "alarm" else "SOS - SILENT"
+        # Failures inside notifications are logged and swallowed; the incident stays recorded.
+        await notify_all(
+            alert_text,
+            title=title,
+            priority="urgent" if payload.mode == "alarm" else "high",
+            tags="rotating_light",
+        )
+        logger.info("SOS started: id=%s mode=%s", incident_id, payload.mode)
 
     return SOSStartResponse(
         incident_id=incident_id,
@@ -439,6 +760,9 @@ async def resolve_sos(incident_id: str, payload: ResolveRequest, session: Sessio
         raise HTTPException(status_code=404, detail="Incident not found")
     if incident.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Incident is already resolved")
+    if not resolve_token_matches(incident, payload.resolve_token):
+        # Generic message: do not reveal whether the token or the PIN was wrong.
+        raise HTTPException(status_code=403, detail="Invalid request")
 
     now = db.utcnow()
 
@@ -474,21 +798,76 @@ async def resolve_sos(incident_id: str, payload: ResolveRequest, session: Sessio
     incident.resolved_at = now
     incident.failed_attempts = 0
     incident.locked_until = None
+    incident.resolve_token_hash = None
     session.commit()
-    logger.info("SOS resolved: id=%s", incident.id)
+    logger.info("SOS resolved: id=%s%s", incident.id, " (test drill, no alert)" if incident.is_drill else "")
 
     resolved_at = db.iso_utc(now) or ""
-    text_out = (
-        f"[SOS RESOLVED] ID: {incident.id}\n"
-        f"User: {incident.user_label}\n"
-        f"Resolved at: {resolved_at}"
-    )
-    await notify_all(text_out, title="SOS Resolved", priority="default", tags="white_check_mark")
+    if not incident.is_drill:
+        shown_user = "[hidden - see dashboard]" if REDACT_LABELS else incident.user_label
+        text_out = (
+            f"[SOS RESOLVED] ID: {incident.id}\n"
+            f"User: {shown_user}\n"
+            f"Resolved at: {resolved_at}"
+        )
+        await notify_all(text_out, title="SOS Resolved", priority="default", tags="white_check_mark")
     return ResolveResponse(incident_id=incident.id, status="RESOLVED", resolved_at=resolved_at)
 
 
+@app.post("/sos/{incident_id}/identity", response_model=IdentityOut)
+async def submit_identity(
+    incident_id: str, payload: IdentitySubmitRequest, session: SessionDep
+) -> IdentityOut:
+    """Attach an optional ID reference to an active SOS for responder review.
+
+    Only the masked reference (last 4 characters) is stored. The full value is
+    sent to the selected provider, if any, and is never saved or logged.
+    """
+    incident = session.get(db.Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if incident.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Incident is not active")
+    if not resolve_token_matches(incident, payload.resolve_token):
+        raise HTTPException(status_code=403, detail="Invalid request")
+    if incident.identity_status in ("pending", "verified"):
+        raise HTTPException(status_code=409, detail="An ID is already attached to this incident")
+
+    provider = get_provider(payload.provider)
+    # Providers run without blocking the event loop when they make network calls.
+    status, provider_name = await asyncio.to_thread(
+        provider.submit, incident.id, payload.id_type, payload.id_reference
+    )
+    incident.identity_status = status
+    incident.identity_provider = provider_name or provider.name
+    incident.identity_id_type = payload.id_type
+    incident.identity_reference_masked = mask_reference(payload.id_reference)
+    incident.identity_submitted_at = db.utcnow()
+    incident.identity_reviewed_at = db.utcnow() if status in ("verified", "rejected") else None
+    session.commit()
+    logger.info("Identity attached: id=%s provider=%s status=%s", incident.id, incident.identity_provider, status)
+    return identity_out(incident)
+
+
+@app.post("/sos/{incident_id}/identity/review", response_model=IdentityOut)
+def review_identity(
+    incident_id: str, payload: IdentityReviewRequest, session: SessionDep, _responder: ResponderDep
+) -> IdentityOut:
+    """Responder marks a pending ID as verified or rejected (dashboard action)."""
+    incident = session.get(db.Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if incident.identity_status != "pending":
+        raise HTTPException(status_code=409, detail="No pending ID to review")
+    incident.identity_status = payload.decision
+    incident.identity_reviewed_at = db.utcnow()
+    session.commit()
+    logger.info("Identity reviewed: id=%s decision=%s", incident.id, payload.decision)
+    return identity_out(incident)
+
+
 @app.get("/sos/active", response_model=list[IncidentOut])
-def list_active(session: SessionDep) -> list[IncidentOut]:
+def list_active(session: SessionDep, _responder: ResponderDep) -> list[IncidentOut]:
     incidents = (
         session.execute(
             select(db.Incident)
@@ -503,7 +882,7 @@ def list_active(session: SessionDep) -> list[IncidentOut]:
 
 
 @app.get("/sos/{incident_id}", response_model=IncidentOut)
-def get_incident(incident_id: str, session: SessionDep) -> IncidentOut:
+def get_incident(incident_id: str, session: SessionDep, _responder: ResponderDep) -> IncidentOut:
     incident = session.execute(
         select(db.Incident)
         .where(db.Incident.id == incident_id)

@@ -16,6 +16,7 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --line: #334155;
+      --drill: #0284c7;
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
@@ -104,6 +105,7 @@
     }
     .card.alarm { border-left-color: var(--alarm); }
     .card.silent { border-left-color: var(--silent); }
+    .card.drill { border-left-color: var(--drill); border-style: dashed; }
     .card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
     .card-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 15px; }
     .badge {
@@ -115,6 +117,7 @@
     }
     .badge.alarm { background: var(--alarm); color: #fff; }
     .badge.silent { background: var(--silent); color: #1c0a00; }
+    .badge.drill { background: var(--drill); color: #fff; }
     .card .who { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
     .card .addr { font-size: 13px; color: var(--muted); line-height: 1.4; margin-bottom: 6px; word-break: break-word; }
     .card .meta { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
@@ -130,15 +133,50 @@
     }
     .marker-dot.alarm { background: var(--alarm); animation: pulse 1s infinite; }
     .marker-dot.silent { background: var(--silent); }
+    .marker-dot.drill { background: var(--drill); }
     @keyframes pulse {
       0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.75); }
       100% { box-shadow: 0 0 0 16px rgba(220, 38, 38, 0); }
     }
+    .identity { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); }
+    .identity-text { font-weight: 600; }
+    .identity-text.pending { color: #fcd34d; }
+    .identity-text.verified { color: #86efac; font-weight: 700; }
+    .identity-text.rejected { color: #fca5a5; font-weight: 700; }
+    .identity-actions { display: none; gap: 6px; }
+    .id-btn { font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+    .id-btn.verify { border-color: #166534; color: #86efac; }
+    .id-btn.reject { border-color: #7f1d1d; color: #fca5a5; }
+    .id-btn:hover { background: #0b1220; }
     .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); padding: 0 14px 10px; flex-wrap: wrap; }
     .legend span { display: inline-flex; align-items: center; gap: 5px; }
     .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
     .swatch.alarm { background: var(--alarm); }
     .swatch.silent { background: var(--silent); }
+    .swatch.drill { background: var(--drill); }
+    button.pill { cursor: pointer; font-family: inherit; }
+    button.pill:hover { color: var(--text); border-color: var(--muted); }
+    .login-panel { display: none; flex: 1; align-items: center; justify-content: center; padding: 24px; }
+    body.auth-locked .login-panel { display: flex; }
+    body.auth-locked header, body.auth-locked main { display: none; }
+    .login-card {
+      width: 100%; max-width: 360px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .login-card h1 { font-size: 19px; margin: 0 0 4px; }
+    .login-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+    .login-card label { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 8px; }
+    .login-card input {
+      font: inherit; font-size: 15px; padding: 10px; border-radius: 8px;
+      border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    }
+    .login-card button {
+      margin-top: 12px; font: inherit; font-weight: 700; font-size: 15px; padding: 10px;
+      border-radius: 8px; border: none; background: var(--silent); color: #1c0a00; cursor: pointer;
+    }
+    .login-card button:hover { background: #f59e0b; }
+    .login-card button:disabled { opacity: 0.6; cursor: default; }
+    .login-error { color: #fca5a5; font-size: 13px; min-height: 18px; margin-top: 6px; }
     @media (max-width: 760px) {
       main { flex-direction: column; }
       #map { height: 46vh; flex: none; }
@@ -147,13 +185,26 @@
     }
   </style>
 </head>
-<body>
+<body class="auth-locked">
   <div class="demo-banner">Non-Emergency Demo Software</div>
+  <section id="loginPanel" class="login-panel" aria-label="Responder sign in">
+    <form id="loginForm" class="login-card">
+      <h1>Responder sign in</h1>
+      <p>Sign in with the responder account set in backend/.env. This dashboard shows student location data.</p>
+      <label for="loginUser">Username</label>
+      <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" required />
+      <label for="loginPass">Password</label>
+      <input id="loginPass" name="password" type="password" autocomplete="current-password" required />
+      <button id="loginBtn" type="submit">Sign in</button>
+      <p id="loginError" class="login-error" role="alert"></p>
+    </form>
+  </section>
   <header>
     <h1>Responder Dashboard</h1>
     <span id="statusPill" class="pill">Connecting...</span>
     <span class="spacer"></span>
     <span id="updatedPill" class="pill">Not updated yet</span>
+    <button id="logoutBtn" class="pill" type="button" hidden>Sign out</button>
   </header>
   <main>
     <div id="map" role="application" aria-label="Map of active SOS incidents"></div>
@@ -162,6 +213,7 @@
       <div class="legend">
         <span><i class="swatch alarm"></i>Loud alarm</span>
         <span><i class="swatch silent"></i>Silent SOS</span>
+        <span><i class="swatch drill"></i>Test drill (no alert)</span>
       </div>
       <div id="list" aria-live="polite">
         <div class="empty">No active incidents. This page checks for new alerts every 5 seconds.</div>
@@ -187,11 +239,20 @@
     var countEl = document.getElementById("count");
     var statusPill = document.getElementById("statusPill");
     var updatedPill = document.getElementById("updatedPill");
+    var logoutBtn = document.getElementById("logoutBtn");
+    var loginForm = document.getElementById("loginForm");
+    var loginUser = document.getElementById("loginUser");
+    var loginPass = document.getElementById("loginPass");
+    var loginBtn = document.getElementById("loginBtn");
+    var loginError = document.getElementById("loginError");
+    var TOKEN_KEY = "sos_responder_token";
+    var authToken = null;
 
     // incident_id -> { card, elapsedEl, marker, line, createdMs, lat, lng, data }
     var incidents = new Map();
     var seenIds = new Set();
     var knownIds = new Set();
+    var reviewingIds = new Set();
     var firstLoad = true;
 
     function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -213,13 +274,15 @@
 
     function buildCard(inc) {
       var mode = inc.mode === "alarm" ? "alarm" : "silent";
-      var card = el("div", "card " + mode);
+      var isDrill = Boolean(inc.is_drill);
+      var card = el("div", "card " + mode + (isDrill ? " drill" : ""));
       card.setAttribute("role", "button");
       card.setAttribute("tabindex", "0");
-      card.setAttribute("aria-label", (mode === "alarm" ? "Loud alarm" : "Silent SOS") + " incident " + inc.incident_id + ", " + inc.user_label);
+      card.setAttribute("aria-label", (isDrill ? "Test drill, no alert. " : "") + (mode === "alarm" ? "Loud alarm" : "Silent SOS") + " incident " + inc.incident_id + ", " + inc.user_label);
 
       var top = el("div", "card-top");
       top.appendChild(el("span", "card-id", "#" + inc.incident_id));
+      if (isDrill) top.appendChild(el("span", "badge drill", "DRILL - NO ALERT"));
       top.appendChild(el("span", "badge " + mode, mode === "alarm" ? "ALARM" : "SILENT"));
       card.appendChild(top);
 
@@ -245,6 +308,23 @@
       linkRow.appendChild(link);
       card.appendChild(linkRow);
 
+      var identityRow = el("div", "identity");
+      var identityText = el("span", "identity-text", "ID: not attached");
+      var identityActions = el("span", "identity-actions");
+      var verifyBtn = el("button", "id-btn verify", "ID verified");
+      verifyBtn.type = "button";
+      verifyBtn.addEventListener("click", function (ev) { ev.stopPropagation(); reviewIdentity(inc.incident_id, "verified"); });
+      verifyBtn.addEventListener("keydown", function (ev) { ev.stopPropagation(); });
+      var rejectBtn = el("button", "id-btn reject", "Reject ID");
+      rejectBtn.type = "button";
+      rejectBtn.addEventListener("click", function (ev) { ev.stopPropagation(); reviewIdentity(inc.incident_id, "rejected"); });
+      rejectBtn.addEventListener("keydown", function (ev) { ev.stopPropagation(); });
+      identityActions.appendChild(verifyBtn);
+      identityActions.appendChild(rejectBtn);
+      identityRow.appendChild(identityText);
+      identityRow.appendChild(identityActions);
+      card.appendChild(identityRow);
+
       function focusIncident() {
         var item = incidents.get(inc.incident_id);
         if (item) {
@@ -257,7 +337,54 @@
         if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); focusIncident(); }
       });
 
-      return { card: card, elapsedEl: elapsedEl, pointsEl: pointsEl };
+      return {
+        card: card,
+        elapsedEl: elapsedEl,
+        pointsEl: pointsEl,
+        identityText: identityText,
+        identityActions: identityActions
+      };
+    }
+
+    function updateIdentity(item, inc) {
+      var ident = inc.identity || { status: "none" };
+      var label = "ID: not attached";
+      if (ident.status === "pending") {
+        var kind = (ident.id_type || "id").replace(/_/g, " ");
+        label = "ID pending review: " + kind + (ident.reference_masked ? " (" + ident.reference_masked + ")" : "");
+      } else if (ident.status === "verified") {
+        label = "ID verified" + (ident.reference_masked ? " (" + ident.reference_masked + ")" : "");
+      } else if (ident.status === "rejected") {
+        label = "ID rejected" + (ident.reference_masked ? " (" + ident.reference_masked + ")" : "");
+      }
+      item.identityText.textContent = label;
+      item.identityText.className = "identity-text " + ident.status;
+      item.identityActions.style.display = ident.status === "pending" ? "inline-flex" : "none";
+    }
+
+    function reviewIdentity(id, decision) {
+      if (reviewingIds.has(id)) return;
+      reviewingIds.add(id);
+      authFetch("/sos/" + encodeURIComponent(id) + "/identity/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: decision })
+      })
+        .then(function (res) {
+          if (res.status === 401) { showLogin("Session expired. Sign in again."); return null; }
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          reviewingIds.delete(id);
+          if (data === null) return;
+          updatedPill.textContent = "ID review saved " + new Date().toLocaleTimeString();
+          poll();
+        })
+        .catch(function (err) {
+          reviewingIds.delete(id);
+          updatedPill.textContent = "ID review failed: " + (err && err.message ? err.message : "error");
+        });
     }
 
     function trailCoords(inc) {
@@ -283,6 +410,9 @@
 
       active.forEach(function (inc) {
         var mode = inc.mode === "alarm" ? "alarm" : "silent";
+        var isDrill = Boolean(inc.is_drill);
+        var visual = isDrill ? "drill" : mode;
+        var lineColor = isDrill ? "#0284c7" : (mode === "alarm" ? "#dc2626" : "#d97706");
         var coords = trailCoords(inc);
         var last = coords[coords.length - 1];
         var item = incidents.get(inc.incident_id);
@@ -293,14 +423,14 @@
 
           var icon = L.divIcon({
             className: "",
-            html: '<div class="marker-dot ' + mode + '"></div>',
+            html: '<div class="marker-dot ' + visual + '"></div>',
             iconSize: [22, 22],
             iconAnchor: [11, 11],
             popupAnchor: [0, -12]
           });
-          var marker = L.marker(last, { icon: icon, zIndexOffset: mode === "alarm" ? 1000 : 0 }).addTo(map);
+          var marker = L.marker(last, { icon: icon, zIndexOffset: isDrill ? 500 : (mode === "alarm" ? 1000 : 0) }).addTo(map);
           var line = L.polyline(coords, {
-            color: mode === "alarm" ? "#dc2626" : "#d97706",
+            color: lineColor,
             weight: 4,
             opacity: 0.85
           }).addTo(map);
@@ -308,6 +438,8 @@
             card: parts.card,
             elapsedEl: parts.elapsedEl,
             pointsEl: parts.pointsEl,
+            identityText: parts.identityText,
+            identityActions: parts.identityActions,
             marker: marker,
             line: line,
             createdMs: Date.parse(inc.created_at) || Date.now(),
@@ -322,10 +454,10 @@
           }
         } else {
           // Mode can never change, but re-apply styling cheaply in case of edits.
-          item.card.className = "card " + mode;
+          item.card.className = "card " + mode + (isDrill ? " drill" : "");
           item.marker.setLatLng(last);
           item.line.setLatLngs(coords);
-          item.line.setStyle({ color: mode === "alarm" ? "#dc2626" : "#d97706" });
+          item.line.setStyle({ color: lineColor });
           item.lat = last[0];
           item.lng = last[1];
           item.data = inc;
@@ -333,7 +465,9 @@
 
         var pointCount = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs.length : 0;
         item.pointsEl.textContent = pointCount + (pointCount === 1 ? " point" : " points");
+        updateIdentity(item, inc);
         item.marker.setPopupContent(
+          (isDrill ? "<strong>DRILL - NO ALERT</strong><br>" : "") +
           "<strong>#" + inc.incident_id + "</strong> (" + (mode === "alarm" ? "ALARM" : "SILENT") + ")<br>" +
           inc.user_label + "<br>" + (inc.address || "")
         );
@@ -360,8 +494,9 @@
       }
       firstLoad = false;
 
-      // Re-sort cards so alarm incidents appear first, then newest first.
+      // Re-sort cards so real alarm incidents appear first, then silent, then drills.
       var ordered = active.slice().sort(function (a, b) {
+        if (Boolean(a.is_drill) !== Boolean(b.is_drill)) return a.is_drill ? 1 : -1;
         if (a.mode !== b.mode) return a.mode === "alarm" ? -1 : 1;
         return Date.parse(b.created_at) - Date.parse(a.created_at);
       });
@@ -385,18 +520,56 @@
       if (message) statusPill.title = message;
     }
 
+    function authFetch(path, options) {
+      var opts = options || {};
+      var headers = opts.headers || {};
+      if (authToken) headers["Authorization"] = "Bearer " + authToken;
+      opts.headers = headers;
+      opts.cache = "no-store";
+      return fetch(API_BASE + path, opts);
+    }
+
+    function clearDashboard() {
+      incidents.forEach(function (item) {
+        map.removeLayer(item.marker);
+        map.removeLayer(item.line);
+        item.card.remove();
+      });
+      incidents.clear();
+      knownIds.clear();
+      firstLoad = true;
+      countEl.textContent = "0";
+      if (!listEl.querySelector(".empty")) {
+        listEl.appendChild(el("div", "empty", "No active incidents. This page checks for new alerts every 5 seconds."));
+      }
+    }
+
+    function showLogin(message) {
+      authToken = null;
+      try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage blocked */ }
+      clearDashboard();
+      document.body.classList.add("auth-locked");
+      logoutBtn.hidden = true;
+      loginError.textContent = message || "";
+      loginPass.value = "";
+      loginBtn.disabled = false;
+      loginBtn.textContent = "Sign in";
+    }
+
     var polling = false;
     function poll() {
-      if (polling) return;
+      if (!authToken || polling) return;
       polling = true;
       var controller = new AbortController();
       var timer = setTimeout(function () { controller.abort(); }, 4500);
-      fetch(API_BASE + "/sos/active", { cache: "no-store", signal: controller.signal })
+      authFetch("/sos/active", { signal: controller.signal })
         .then(function (res) {
+          if (res.status === 401) { showLogin("Session expired. Sign in again."); return null; }
           if (!res.ok) throw new Error("HTTP " + res.status);
           return res.json();
         })
         .then(function (data) {
+          if (data === null) return;
           if (!Array.isArray(data)) throw new Error("Unexpected response");
           render(data);
           setOnline(true, "");
@@ -412,8 +585,68 @@
         });
     }
 
-    poll();
+    loginForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      loginError.textContent = "";
+      var username = loginUser.value.trim();
+      var password = loginPass.value;
+      if (!username || !password) {
+        loginError.textContent = "Enter your username and password.";
+        return;
+      }
+      loginBtn.disabled = true;
+      loginBtn.textContent = "Signing in...";
+      fetch(API_BASE + "/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: username, password: password })
+      })
+        .then(function (res) {
+          return res.json().catch(function () { return null; }).then(function (body) {
+            return { res: res, body: body };
+          });
+        })
+        .then(function (out) {
+          if (!out.res.ok) {
+            var detail = out.body && typeof out.body.detail === "string"
+              ? out.body.detail
+              : "Sign in failed (HTTP " + out.res.status + ").";
+            throw new Error(detail);
+          }
+          var token = out.body && out.body.access_token;
+          if (!token) throw new Error("The server sent an unexpected response.");
+          authToken = token;
+          try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) { /* session only */ }
+          loginPass.value = "";
+          loginError.textContent = "";
+          loginBtn.disabled = false;
+          loginBtn.textContent = "Sign in";
+          document.body.classList.remove("auth-locked");
+          logoutBtn.hidden = false;
+          poll();
+        })
+        .catch(function (err) {
+          loginError.textContent = err && err.message ? err.message : "Sign in failed.";
+          loginBtn.disabled = false;
+          loginBtn.textContent = "Sign in";
+        });
+    });
+
+    logoutBtn.addEventListener("click", function () {
+      showLogin("Signed out.");
+    });
+
+    try {
+      authToken = sessionStorage.getItem(TOKEN_KEY);
+    } catch (e) {
+      authToken = null;
+    }
+    if (authToken) {
+      document.body.classList.remove("auth-locked");
+      logoutBtn.hidden = false;
+    }
     setInterval(poll, POLL_MS);
+    poll();
   </script>
 </body>
 </html>

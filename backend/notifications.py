@@ -74,11 +74,18 @@ async def reverse_geocode(lat: float, lng: float) -> str:
     return raw_coordinates(lat, lng)
 
 
-def build_alert_text(mode: str, incident_id: str, user_label: str, address: str, link: str) -> str:
-    """Notification format: [SOS - SILENT|ALARM] ID, label, address, OSM link."""
+def build_alert_text(
+    mode: str, incident_id: str, user_label: str, address: str, link: str, redact_label: bool = False
+) -> str:
+    """Notification format: [SOS - SILENT|ALARM] ID, label, address, OSM link.
+
+    When REDACT_LABEL_IN_ALERTS is on, the student label is replaced by a
+    generic line so third-party channels do not show names.
+    """
+    shown_user = "[hidden - see dashboard]" if redact_label else user_label
     return (
         f"[SOS - {mode.upper()}] ID: {incident_id}\n"
-        f"User: {user_label}\n"
+        f"User: {shown_user}\n"
         f"Address: {address}\n"
         f"Map: {link}"
     )

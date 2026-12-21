@@ -19,6 +19,7 @@ interface SettingsFormProps {
 
 interface FormErrors {
   label?: string;
+  studentId?: string;
   pin?: string;
   confirmPin?: string;
   trustedContact?: string;
@@ -38,6 +39,7 @@ function phoneError(raw: string): string | undefined {
 
 export function SettingsForm({ initial, submitLabel, onSave, onCancel }: SettingsFormProps) {
   const [label, setLabel] = useState(initial.label);
+  const [studentId, setStudentId] = useState(initial.studentId);
   const [pin, setPin] = useState(initial.pin);
   const [confirmPin, setConfirmPin] = useState(initial.pin);
   const [trustedContact, setTrustedContact] = useState(initial.trustedContact);
@@ -51,6 +53,11 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
     const cleanLabel = label.trim().replace(/\s+/g, " ");
     if (!cleanLabel) nextErrors.label = "Enter a display label, for example \"Grade 9 - Ana\".";
     else if (cleanLabel.length > 60) nextErrors.label = "Keep the label under 60 characters.";
+
+    const cleanStudentId = studentId.replace(/\s+/g, "");
+    if (cleanStudentId && !/^[A-Za-z0-9-]{3,40}$/.test(cleanStudentId)) {
+      nextErrors.studentId = "Use 3 to 40 letters, numbers, or dashes, or leave this blank.";
+    }
 
     if (!PIN_PATTERN.test(pin)) nextErrors.pin = "Use 4 to 8 digits.";
     else if (pin !== confirmPin) nextErrors.confirmPin = "The PINs do not match.";
@@ -73,6 +80,7 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
         trustedContact: trustedContact.trim(),
         campusSecurity: campusSecurity.trim(),
         barangayDesk: barangayDesk.trim(),
+        studentId: cleanStudentId,
       });
     } catch {
       Alert.alert("Could not save settings", "Device storage is not available. Please try again.");
@@ -96,6 +104,24 @@ export function SettingsForm({ initial, submitLabel, onSave, onCancel }: Setting
         style={styles.input}
       />
       {errors.label ? <Text style={styles.error}>{errors.label}</Text> : null}
+
+      <Text style={styles.fieldLabel}>Student ID number (optional)</Text>
+      <TextInput
+        value={studentId}
+        onChangeText={setStudentId}
+        placeholder="e.g. 2026-00123"
+        placeholderTextColor={colors.faint}
+        autoCapitalize="characters"
+        maxLength={40}
+        accessibilityLabel="Student ID number, optional"
+        accessibilityHint="Stored on this phone. Sent only when you tap Attach ID during an SOS."
+        style={styles.input}
+      />
+      <Text style={styles.help}>
+        Used only if you tap Attach ID during an SOS. Responders see only the last 4 characters. Never
+        enter a PhilSys number here.
+      </Text>
+      {errors.studentId ? <Text style={styles.error}>{errors.studentId}</Text> : null}
 
       <Text style={styles.sectionTitle}>Your SOS PIN</Text>
       <Text style={styles.help}>

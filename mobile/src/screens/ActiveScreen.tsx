@@ -1,9 +1,10 @@
 // Active incident view: status, ID, PIN entry, "Stop & Resolve", and handoff.
 
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useKeepAwake } from "expo-keep-awake";
 
+import { ApiError, submitIdentity } from "../api";
 import { BREADCRUMB_INTERVAL_MS, type ActiveIncident, type ResolveResult } from "../hooks/useSOS";
 import { BigButton } from "../components/BigButton";
 import { HandoffSection } from "../components/HandoffSection";
@@ -35,6 +36,10 @@ export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProp
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [idConsent, setIdConsent] = useState(false);
+  const [idBusy, setIdBusy] = useState(false);
+  const [idAttached, setIdAttached] = useState(false);
+  const [idMessage, setIdMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -42,7 +47,8 @@ export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProp
   }, []);
 
   const isAlarm = incident.mode === "alarm";
-  const accent = isAlarm ? colors.alarm : colors.silent;
+  const isDrill = incident.isDrill;
+  const accent = isDrill ? colors.drill : isAlarm ? colors.alarm : colors.silent;
   const pending = incident.incidentId === null;
 
   const sinceSentMs = incident.lastSentAt !== null ? Math.max(0, now - incident.lastSentAt) : null;
@@ -65,14 +71,63 @@ export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProp
     }
   };
 
+  const attachId = async (): Promise<void> => {
+    if (idBusy || idAttached || !idConsent || !incident.incidentId || !incident.resolveToken) return;
+    const reference = settings.studentId.trim();
+    if (!reference) return;
+    setIdBusy(true);
+    setIdMessage(null);
+    try {
+      const info = await submitIdentity(incident.incidentId, {
+        id_type: "student_id",
+        id_reference: reference,
+        consent: true,
+        resolve_token: incident.resolveToken,
+      });
+      setIdAttached(true);
+      const masked = info.reference_masked ? ` (${info.reference_masked})` : "";
+      if (info.status === "verified") {
+        setIdMessage(`ID attached and verified${masked}.`);
+      } else {
+        setIdMessage(`ID attached${masked}. Waiting for responder review.`);
+      }
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.status === 409
+            ? "An ID is already attached to this SOS."
+            : error.message
+          : "Could not attach your ID. Try again.";
+      setIdMessage(message);
+    } finally {
+      setIdBusy(false);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={[styles.statusStrip, { backgroundColor: accent }]}>
         <Text style={styles.statusStripText}>
-          {isAlarm ? "LOUD ALARM + SOS ACTIVE" : "SILENT SOS ACTIVE"}
+          {isDrill
+            ? isAlarm
+              ? "TEST DRILL - LOUD ALARM"
+              : "TEST DRILL - SILENT"
+            : isAlarm
+              ? "LOUD ALARM + SOS ACTIVE"
+              : "SILENT SOS ACTIVE"}
         </Text>
         <Text style={styles.statusStripSub}>Elapsed {formatElapsed(now - incident.startedAt)}</Text>
       </View>
+
+      {isDrill ? (
+        <View style={[styles.card, styles.drillCard]} accessibilityLiveRegion="polite">
+          <Text style={styles.drillTitle}>TEST DRILL - NO RESPONDER ALERT</Text>
+          <Text style={styles.drillText}>
+            This is a practice run. Telegram and ntfy were not notified. The dashboard shows this
+            entry marked as a drill. Enter your PIN below to stop.
+          </Text>
+        </View>
+      ) : null}
 
       {incident.offline ? (
         <View style={[styles.card, styles.offlineCard]} accessibilityLiveRegion="assertive">
@@ -131,7 +186,8 @@ export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProp
       {isAlarm ? (
         <View style={[styles.card, styles.alarmCard]}>
           <Text style={styles.alarmText}>
-            The siren and strong vibration are ON. They stop only after you enter the correct PIN below.
+            {isDrill ? "The drill siren and strong vibration are ON. " : "The siren and strong vibration are ON. "}
+            They stop only after you enter the correct PIN below.
           </Text>
         </View>
       ) : (
@@ -140,6 +196,54 @@ export function ActiveScreen({ incident, settings, onResolve }: ActiveScreenProp
           screen every 15 seconds.
         </Text>
       )}
+
+      {incident.incidentId && incident.resolveToken ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Optional: add your student ID</Text>
+          {settings.studentId.trim() ? (
+            <>
+              <Text style={styles.note}>
+                Only the last 4 characters are stored. A responder checks your ID in person. Never send a
+                PhilSys number.
+              </Text>
+              <Pressable
+                onPress={() => setIdConsent(!idConsent)}
+                disabled={idAttached || idBusy}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: idConsent, disabled: idAttached || idBusy }}
+                accessibilityLabel="I agree that responders may check my student ID"
+                style={styles.consentRow}
+                hitSlop={8}
+              >
+                <View style={[styles.checkbox, idConsent ? styles.checkboxOn : null]}>
+                  {idConsent ? <Text style={styles.checkmark}>✓</Text> : null}
+                </View>
+                <Text style={styles.consentText}>I agree that responders may check my student ID.</Text>
+              </Pressable>
+              <BigButton
+                compact
+                variant="outline"
+                label={idBusy ? "Attaching ID..." : idAttached ? "ID attached" : "Attach ID to this SOS"}
+                accessibilityLabel="Attach my student ID to this SOS"
+                accessibilityHint="Sends your student ID to responders for review. Only the last 4 characters are stored."
+                onPress={() => {
+                  void attachId();
+                }}
+                disabled={!idConsent || idBusy || idAttached}
+              />
+              {idMessage ? (
+                <Text style={styles.idMessage} accessibilityLiveRegion="polite">
+                  {idMessage}
+                </Text>
+              ) : null}
+            </>
+          ) : (
+            <Text style={styles.note}>
+              Add your student ID in Settings to attach it during an SOS.
+            </Text>
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>Enter your PIN to stop</Text>
@@ -301,6 +405,60 @@ const styles = StyleSheet.create({
   },
   resolveButton: {
     marginTop: spacing.md,
+  },
+  drillCard: {
+    backgroundColor: colors.drillBg,
+    borderColor: "#7dd3fc",
+  },
+  drillTitle: {
+    fontWeight: "900",
+    color: colors.drillText,
+    fontSize: 16,
+    marginBottom: spacing.xs,
+  },
+  drillText: {
+    color: colors.drillText,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  consentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkboxOn: {
+    backgroundColor: colors.neutral,
+    borderColor: colors.neutral,
+  },
+  checkmark: {
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: "900",
+    lineHeight: 18,
+  },
+  consentText: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.text,
+    lineHeight: 20,
+  },
+  idMessage: {
+    fontSize: 13,
+    color: colors.muted,
+    fontWeight: "600",
+    marginTop: spacing.sm,
+    lineHeight: 18,
   },
   spinner: {
     marginTop: spacing.sm,

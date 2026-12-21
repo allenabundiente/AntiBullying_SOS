@@ -106,12 +106,56 @@ All values are optional. Copy `.env.example` to `.env` and edit. Restart uvicorn
 | `DATABASE_URL` | SQLite file | `sqlite:///./sos.db` |
 | `CORS_ORIGINS` | Comma-separated allowed origins | `*` |
 | `BREADCRUMB_RETENTION_HOURS` | Privacy purge window | `24` |
-| `START_RATE_LIMIT_PER_MINUTE` | `/sos/start` limit per IP | `5` |
+| `START_RATE_LIMIT_PER_MINUTE` | `/sos/start` limit per device ID + IP | `5` |
 | `RESOLVE_MAX_ATTEMPTS`, `RESOLVE_LOCKOUT_SECONDS` | Wrong-PIN lockout | `5`, `60` |
 | `NOMINATIM_USER_AGENT`, `NOMINATIM_TIMEOUT_SECONDS` | Reverse geocoding | demo UA, `4` |
+| `RESPONDER_USERNAME` | Dashboard login username | `responder` |
+| `RESPONDER_PASSWORD` or `RESPONDER_PASSWORD_HASH` | Dashboard login secret. Login stays locked when both are empty. | unset |
+| `JWT_SECRET` | Signs responder session tokens. Use a long random value. | random per start |
+| `RESPONDER_TOKEN_MINUTES` | Responder session lifetime | `480` |
+| `LOGIN_RATE_LIMIT_PER_MINUTE` | Login attempts per IP per minute | `10` |
+| `REDACT_LABEL_IN_ALERTS` | Hide student label in Telegram/ntfy | `false` |
+| `TRUST_PROXY_HEADERS` | Use `X-Forwarded-For` behind a trusted proxy | `false` |
+| `IDENTITY_PLUGIN_URL`, `IDENTITY_PLUGIN_API_KEY` | Optional identity plugin | unset |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional free-tier Gemini safety chat. Built-in guide is used when unset. | unset / `gemini-3.8-flash` |
+| `CHAT_RATE_LIMIT_PER_MINUTE` | `/chat` limit per device ID + IP | `12` |
+| `OVERPASS_URL` | Optional Overpass mirror for nearby police stations | built-in mirrors |
 
 No PIN is configured on the server or in `.env`. Each student chooses a PIN in the app setup
 screen; the backend stores only a bcrypt hash of it.
+
+**Responder login.** Set a username and password in `backend/.env` before the demo, for example:
+
+```bash
+RESPONDER_USERNAME=responder
+RESPONDER_PASSWORD=choose-a-strong-demo-password
+JWT_SECRET=choose-a-long-random-string
+```
+
+Use `RESPONDER_PASSWORD_HASH` (bcrypt) instead of `RESPONDER_PASSWORD` when possible. The dashboard
+shows a sign-in form. Without a valid responder token, `/sos/active`, `/sos/{id}`, and
+`/sos/{id}/identity/review` return `401`. If no password or hash is set, login returns `503` and the
+dashboard cannot load data. If `JWT_SECRET` is unset, sessions end when uvicorn restarts.
+
+**Test accounts (demo only).** Create or reset the test responder and student accounts in
+`sos.db`:
+
+```bash
+cd backend
+.venv/bin/python scripts/seed_test_accounts.py
+```
+
+| Role | Username | Password / PIN | Profile |
+| --- | --- | --- | --- |
+| Responder | `responder` | `demo-responder-2026` (or your `RESPONDER_PASSWORD`) | Dashboard sign-in |
+| Student | `ana` | PIN `2580` | Grade 9 - Ana (demo), student ID 2026-00123 |
+| Student | `ben` | PIN `3691` | Grade 10 - Ben (demo), student ID 2026-00456 |
+
+Responders sign in on the dashboard. Students tap **Sign in and load profile** under **Test student
+account** on first-run setup or in Settings. Sign-in fills the label, student ID, and contact
+numbers from the account; the SOS PIN is the same PIN as the account. Student tokens cannot open
+responder endpoints (`403`). These are fixed test accounts for local demos. Passwords and PINs are
+stored as bcrypt hashes in the `accounts` table. Change or remove them before any real use.
 
 ### Telegram bot and chat ID
 
@@ -146,6 +190,28 @@ When an incident is resolved the backend sends `[SOS RESOLVED] ID: ...` with the
 resolution time. The ntfy request also sets a `Title` header (`SOS - ALARM`, `SOS - SILENT`,
 `SOS Resolved`) and priority (`urgent` for alarm, `high` for silent). If a channel is not
 configured or the network call fails, the error is logged and the incident is still recorded.
+
+### Safety chat (`SOS Buddy`) - optional Gemini free tier
+
+Students can tap **Ask a Safety Question** on the home screen. The chat answers simple questions
+such as "Am I being bullied?", "What do I do if I am being followed?", and "Is there a nearby
+police station?".
+
+- **Works without a key.** With no `GEMINI_API_KEY`, the server uses a short built-in safety guide
+  for bullying, danger, being followed, and nearby-help questions.
+- **Free Gemini.** Get a free API key at <https://aistudio.google.com/apikey> (do not link a
+  billing account if you want to stay on the free tier). Put it in `backend/.env` as
+  `GEMINI_API_KEY=...`, then restart uvicorn. The key stays on the server and never goes to the
+  phone or dashboard. Change `GEMINI_MODEL` if your key uses a different free model.
+- **Nearby police stations.** When the student allows location, the server looks up police
+  stations within 3 km from OpenStreetMap using the free Overpass API and shows name, distance,
+  and an **Open in OSM** link. No key is needed. Map data can be missing or old; the reply always
+  tells the student to call 911 in danger.
+- **Privacy and limits.** Chat messages are not saved in the database and are not written to logs.
+  The app warns students not to type names, IDs, school names, or private details. On the free
+  Gemini tier, content may be used by Google to improve its products and may be read by human
+  reviewers, so do not send sensitive personal data. The chat is not a counselor, not an emergency
+  service, and can be wrong. Emergency phrases add a direct instruction to call 911 and use SOS.
 
 ## 3. Mobile app setup (Expo)
 
@@ -190,12 +256,18 @@ real royalty-free siren, replace `assets/siren.mp3` with your file (same name).
 ## 4. Responder dashboard
 
 Open `http://<LAN-IP>:8000/dashboard` (or `http://localhost:8000/dashboard`) on a laptop or phone.
-It polls `GET /sos/active` every 5 seconds and shows:
+Sign in with the responder account from `backend/.env`. The token is kept in the browser tab
+(`sessionStorage`); **Sign out** clears it and removes all incident data from the screen. Then the
+dashboard polls `GET /sos/active` every 5 seconds and shows:
 
 - one marker per active incident (pulsing **red** = loud alarm, **amber** = silent SOS),
 - a polyline of the breadcrumb trail,
 - a side list with incident ID, mode, user label, address, time since start, point count, and an
-  **Open in OSM** link.
+  **Open in OSM** link,
+- an ID line on each card (not attached / pending review / verified / rejected). For a pending ID,
+  responders see only the ID type and last 4 characters, and can press **ID verified** or **Reject ID**.
+- a blue dashed **DRILL - NO ALERT** badge, marker, and trail for test drills. Drills never send
+  Telegram/ntfy alerts.
 
 It plays **no sound** and has no resolve button (resolution needs the student's PIN). On narrow
 screens the map sits above the list. Tiles and Leaflet come from public CDNs, so the dashboard
@@ -205,18 +277,32 @@ needs internet access for the map; the incident list and polling still work with
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/sos/start` | Body `{user_label, mode: "silent"\|"alarm", lat, lng, pin}`. Creates an incident, hashes the PIN, reverse-geocodes, notifies Telegram/ntfy, returns `{incident_id, status, address, maps_link, resolve_token}`. `pin` must be 4–8 digits. Rate-limited to 5/min per IP (`429` + `Retry-After`). |
+| `POST` | `/auth/login` | Responder sign-in. Body `{username, password}`. Checks the `accounts` table first, then the `backend/.env` responder account. Returns `{access_token, token_type, expires_in, role}`. Wrong login → `401` generic message; 10 attempts/min per IP (`429`); `503` when neither a DB responder nor `.env` password is set. |
+| `POST` | `/auth/student-login` | Student sign-in with a seeded test account. Body `{username, pin}`. Returns `{access_token, token_type, expires_in, role: "student", profile: {username, display_name, label, student_id, trusted_contact, campus_security, barangay_desk}}`. Wrong login → `401`; same rate limit. |
+| `POST` | `/chat` | Public, rate-limited (12/min per device ID + IP). Body `{message (2-500 chars), lat?, lng?}`. Returns `{reply, mode: "gemini"\|"guide", emergency, nearby: [...], disclaimer}`. Not stored. `nearby` lists up to 5 OpenStreetMap police stations within 3 km when `lat`/`lng` are sent. |
+| `POST` | `/sos/start` | Body `{user_label, mode: "silent"\|"alarm", lat, lng, pin, is_drill?}`. Creates an incident, hashes the PIN, reverse-geocodes, returns `{incident_id, status, address, maps_link, resolve_token}`. `pin` must be 4–8 digits. The plain `resolve_token` is shown only in this response. Unless `is_drill: true`, notifies Telegram/ntfy. A drill is stored with `is_drill: true` and sends **no** start or resolve alerts; the dashboard shows it with a blue **DRILL - NO ALERT** badge. Rate-limited to 5/min per app install (`X-Device-ID` header) plus IP; clients without a device ID fall back to a per-IP limit (`429` + `Retry-After`). |
 | `POST` | `/sos/{id}/location` | Body `{lat, lng, accuracy}`. Appends a breadcrumb only while the incident is `ACTIVE` (`409` otherwise, `404` if unknown). |
-| `POST` | `/sos/{id}/resolve` | Body `{pin}`. Verifies the bcrypt hash, sets `RESOLVED`, notifies. Wrong PIN → `403` with a generic message; 5 wrong PINs → `423` lockout for 60 s (`Retry-After`). |
-| `GET` | `/sos/active` | Active incidents with full breadcrumb trail. |
-| `GET` | `/sos/{id}` | One incident (includes breadcrumbs). |
-| `GET` | `/health` | `{status, time, database}`. |
+| `POST` | `/sos/{id}/resolve` | Body `{pin, resolve_token}`. Checks the token hash and the PIN bcrypt hash, sets `RESOLVED`, clears the token, notifies. Wrong token → `403` "Invalid request" (no PIN attempt counted). Wrong PIN → `403` "Invalid PIN"; 5 wrong PINs → `423` lockout for 60 s (`Retry-After`). |
+| `POST` | `/sos/{id}/identity` | Body `{id_type: "student_id"\|"school_id"\|"other", id_reference, consent: true, resolve_token, provider?}`. Attaches an optional ID to an active incident. Returns `{status, provider, id_type, reference_masked, submitted_at, reviewed_at}`. Only the last 4 characters are stored; the full value is never saved or logged. Requires `consent: true` and the correct `resolve_token`. `409` if an ID is already pending or verified. |
+| `POST` | `/sos/{id}/identity/review` | Body `{decision: "verified"\|"rejected"}`. Responder review of a pending ID on the dashboard (`409` if nothing is pending). **Needs a responder Bearer token.** |
+| `GET` | `/sos/active` | Active incidents with full breadcrumb trail, identity status, and `is_drill`. **Needs a responder Bearer token.** |
+| `GET` | `/sos/{id}` | One incident (includes breadcrumbs and identity status). **Needs a responder Bearer token.** |
+| `GET` | `/health` | `{status, time, database, identity_provider, face_match}`. Public. |
 | `GET` | `/dashboard` | Responder dashboard HTML. |
 
 `resolve_token` is a random one-time token returned to the student's app; only its SHA-256 hash is
-stored. It is not yet required by any endpoint and is reserved for the expiring read-only map links
-listed in [Limitations](#6-limitations--next-steps). PIN hashes, token hashes, failed-attempt
-counters, and lockout times are never returned by the API.
+stored. The app must send it to resolve an incident or attach an ID. It is cleared when the
+incident is resolved. PIN hashes, token hashes, failed-attempt
+counters, lockout times, and full ID numbers are never returned by the API or saved in the database.
+
+**Identity check (optional, privacy-safe).** During an SOS the student can tap **Attach ID** after
+ticking a consent box. The server stores only the ID type and the masked reference (last 4
+characters). A responder checks the physical ID in person and marks it verified or rejected on the
+dashboard. `backend/identity.py` holds a provider interface. The default provider is `manual`.
+Set `IDENTITY_PLUGIN_URL` and `IDENTITY_PLUGIN_API_KEY` to plug in a school-approved identity API
+(for example a future PhilSys adapter). Face capture and face matching are intentionally not
+included: face images are biometric sensitive personal information under RA 10173, and PhilSys
+numbers are restricted by RA 11055. Do not enter a PhilSys number in this prototype.
 
 ## 6. Privacy and data protection (RA 10173 awareness)
 
@@ -224,7 +310,15 @@ counters, and lockout times are never returned by the API.
   purge runs at startup and every 15 minutes (`BREADCRUMB_RETENTION_HOURS`, default 24). Resolved
   incidents older than the same window are deleted too; active incidents are kept until resolved.
 - **Hashing:** PINs are stored only as bcrypt hashes. The PIN is never returned or logged.
-- **Minimal exposure:** API responses contain no PIN, PIN hash, or resolve token.
+- **Minimal exposure:** API responses contain no PIN, PIN hash, resolve token, or full ID number.
+- **Chat privacy:** chat messages are sent to the backend for one answer and are not saved in
+  SQLite or written to logs. If Gemini is enabled, the message and nearby place names are sent to
+  Google. The app tells students not to type names, IDs, or private details. Free-tier Gemini data
+  may be used by Google to improve its products.
+- **Optional ID:** full ID numbers are never stored. Only ID type, last 4 characters, status, and
+  timestamps are kept, and only after the student gives explicit consent.
+- **Notification privacy:** set `REDACT_LABEL_IN_ALERTS=true` to hide the student label in Telegram
+  and ntfy messages. The dashboard still shows it.
 - **Secure storage on the phone:** settings and PIN live in `expo-secure-store` (Keychain /
   Android Keystore), not in plain AsyncStorage.
 - **Demo software, no real data:** use test identities and test phone numbers. Before any real
@@ -235,8 +329,9 @@ counters, and lockout times are never returned by the API.
 
 1. Start the backend: `uvicorn main:app --host 0.0.0.0 --port 8000 --reload`.
 2. Open the dashboard on the laptop: `http://localhost:8000/dashboard`.
-3. In Expo Go, finish first-run setup: label `Grade 9 - Ana`, PIN (for example `2580`), a test
-   trusted contact, and test desk numbers.
+3. In Expo Go, use a test student account on the setup screen: username `ana`, PIN `2580`, then
+   **Sign in and load profile**. (You can also set up manually with a label, PIN, and test
+   contacts.) Sign in on the dashboard with `responder` / `demo-responder-2026`.
 4. Optional: open the Telegram group and the ntfy topic to see alerts arrive.
 5. On the home screen, tap **Loud Alarm + SOS** and allow location permission. The siren and
    vibration start.
@@ -265,6 +360,7 @@ counters, and lockout times are never returned by the API.
 - [ ] A 6th `/sos/start` inside one minute from the same IP returns `429` with `Retry-After`.
 - [ ] PIN shorter than 4 digits, mode other than `silent`/`alarm`, or out-of-range lat/lng returns `422`.
 - [ ] With `TELEGRAM_*` and `NTFY_TOPIC` set, alerts arrive in the required format; with them empty, nothing fails and the log shows the channels as off.
+- [ ] Run `scripts/seed_test_accounts.py`: it prints the test responder and student accounts. Responder login works; student login returns the profile; a student token gets `403` on `/sos/active`.
 - [ ] Restart uvicorn: active incidents are still listed (SQLite persistence).
 - [ ] Breadcrumbs older than 24 h are removed by the purge (set `BREADCRUMB_RETENTION_HOURS=0` to see it quickly on existing rows).
 
@@ -281,17 +377,28 @@ counters, and lockout times are never returned by the API.
 **Mobile app**
 
 - [ ] Every screen shows "NON-EMERGENCY DEMO SOFTWARE" at the top.
+- [ ] Test student account: on first-run setup (or in Settings), enter `ana` and PIN `2580`, tap **Sign in and load profile**. Home shows "Grade 9 - Ana (demo)" and Settings shows the loaded student ID and contact numbers. Wrong username or PIN shows a generic error.
 - [ ] First run requires a PIN of 4–8 digits, a label, matching PIN confirmation; invalid input shows errors.
 - [ ] Settings can be reopened, edited, and saved; values survive an app restart.
+- [ ] Safety chat: tap **Ask a Safety Question** on Home. Suggested questions appear. Ask "Am I being bullied?" and check that a calm reply appears with the warning and privacy notices. With no `GEMINI_API_KEY`, the label says **SAFETY GUIDE**; with a key, **AI ANSWER**.
+- [ ] Safety chat nearby: allow location and ask "Is there a nearby police station?". Nearby OpenStreetMap places show name, distance, and **Open in OSM**. With location denied, the chat still answers and tells the student to call 911 or use saved contacts.
+- [ ] Safety chat emergency: ask "Someone is following me with a knife, what do I do?". The reply is marked urgent, tells the student to call 911 and use SOS, and does not invent nearby places.
+- [ ] Safety chat never blocks Call/SMS: the Call 911, PNP 117, campus security, barangay, and SMS buttons work at the bottom of the chat screen.
+- [ ] Safety chat privacy: the question does not appear in `backend/sos.db` and the server log shows only `Chat answered: mode=... emergency=... nearby=...`, not the message text.
+- [ ] Cancel window: tapping Silent SOS or Loud Alarm shows a 3-second countdown with a **Cancel** button. Cancel returns to home; no siren and no server request happen. Letting it reach zero starts the SOS.
 - [ ] Silent SOS: permission prompt, discreet active screen, "Sent … ago" updates every 15 s, screen stays awake, no sound or flashing.
 - [ ] Loud Alarm + SOS: looping siren at max volume (audible with the iOS silent switch on), heavy repeating vibration.
-- [ ] Active screen shows status, incident ID, address, elapsed time, and a PIN field.
+- [ ] Test drill: tick **Test drill mode (no responder alert)** on Home. The buttons change to **Test Silent Drill** and **Test Loud Alarm Drill**, with clear drill warnings. No Telegram/ntfy alert arrives. The dashboard shows a blue **DRILL - NO ALERT** card and marker. Resolving the drill sends no alert either.
+- [ ] Active screen shows status, incident ID, address, elapsed time, and a PIN field. A drill shows a blue **TEST DRILL - NO RESPONDER ALERT** banner.
 - [ ] Wrong PIN shows an error without hints and the siren keeps playing; 5 wrong PINs show the lockout message.
 - [ ] Correct PIN stops breadcrumbs and the siren and returns to the home screen.
 - [ ] Denying location permission shows a clear message and the app stays usable for Call/SMS.
 - [ ] Backend stopped before SOS: "Offline - use Call/SMS fallback", points queued in memory, alarm still sounds; backend restarted: queued points are sent and the banner clears.
-- [ ] Manual handoff: Call 911, Call PNP 117, Call Campus Security, Call Barangay Desk open the dialer with the right number (missing numbers show a hint); SMS Trusted Contact opens the SMS app with the pre-filled message and map link.
-- [ ] `npx tsc --noEmit` and `npx expo lint` pass.
+- [ ] Manual handoff: Call 911, Call PNP 117, Call Campus Security, Call Barangay Desk open the dialer with the right number (missing numbers show a hint); SMS Trusted Contact opens the SMS app with the pre-filled message, coordinates, and map link.
+- [ ] Optional ID: add a student ID in Settings; during the SOS tick the consent box and tap Attach ID. The active screen shows "ID attached ... Waiting for responder review".
+- [ ] Optional ID: the dashboard shows "ID pending review: student id (ending ....)"; press ID verified or Reject ID; the card updates to verified or rejected.
+- [ ] Rate limit: 5 starts per device in one minute are allowed; the 6th returns 429. A second device is not blocked.
+- [ ] `cd backend && .venv/bin/python tests/test_api.py` passes. `npx tsc --noEmit` and `npx expo lint` pass.
 
 ## 9. Limitations & next steps
 
@@ -319,18 +426,40 @@ counters, and lockout times are never returned by the API.
 - **Alert delivery is best effort.** Telegram and ntfy are third-party services and need internet.
   There is no delivery guarantee, no acknowledgement from responders, and no escalation if nobody
   answers.
-- **No login or access control.** Anyone on the same network who knows the address can open the
-  dashboard and call the API. The dashboard is read-only by design, and resolving needs the PIN.
-  Use it only on a trusted demo network. `resolve_token` is issued but not yet enforced.
+- **SOS Buddy chat is guidance only.** It can be wrong, especially the free Gemini tier. It is not
+  a counselor, does not diagnose bullying, and cannot call anyone. It has no conversation memory
+  on the server (each question is separate). Built-in guide replies match keywords, so a question
+  phrased in an unusual way may get a general answer. Nearby places come from OpenStreetMap and may
+  be incomplete, old, or list only police stations (not every barangay tanod post). Free Gemini
+  quotas can run out; the app then falls back to the built-in guide. Do not send personal data in
+  chat.
+- **Basic demo accounts.** The `accounts` table holds seeded test responder and student accounts
+  with bcrypt-hashed secrets. Passwords and PINs are fixed demo values and are documented in this
+  README; anyone with the repo can read them. There is no admin screen yet for creating accounts,
+  resetting passwords, or removing demo users. Responder sessions use signed tokens kept in browser
+  `sessionStorage`; put the backend behind HTTPS in real use (tokens are not encrypted over plain
+  `http://`), add roles, token refresh/revocation, and multi-factor login. Student login only loads
+  a profile into the app. It does not authenticate `/sos/start` or `/location`, which stay open to
+  anyone on the network; resolve and ID attach need the student's `resolve_token`.
 - **Single backend, single database file.** SQLite is fine for a classroom demo, not for many
-  schools at once. Rate limiting and lockout counters are per process (in memory / SQLite row), and
-  client IPs behind a proxy are not resolved from `X-Forwarded-For`.
+  schools at once. Rate limiting and lockout counters are per process (in memory / SQLite row).
+  `X-Forwarded-For` is used only when `TRUST_PROXY_HEADERS=true` (set it only behind a trusted proxy).
+- **ID check is manual or a stub.** The default identity provider only masks and queues the ID for a
+  responder to check in person. No face capture or face matching is included. The HTTP plugin
+  (`IDENTITY_PLUGIN_URL`) is a generic adapter for a future school-approved service such as a
+  PhilSys integration; it has not been tested with a real provider and stays off by default.
+- **Drills are visible on the dashboard.** A test drill sends no Telegram or ntfy alert and no
+  resolve alert, but it appears on the signed-in dashboard with a blue **DRILL - NO ALERT** label.
+  The cancel window is 3 seconds and applies to both Silent SOS and Loud Alarm. It does not delay
+  the Call/SMS shortcuts.
 
 **Next steps before real use**
 
-1. **JWT authentication** for responders (login, short-lived access tokens, role-based access), and
-   an authenticated channel between app and backend. Require `resolve_token` (or the JWT) for
-   resolve so the PIN is not the only secret.
+1. **Account management and login hardening:** an admin screen to create, disable, and reset
+   accounts and to remove the seeded demo users; HTTPS so tokens are encrypted in transit; roles
+   (guidance office, security desk, admin), token refresh and revocation, and an audit log of who
+   viewed or changed each incident. Optionally require the student's `resolve_token` for
+   `/location` too.
 2. **Expiring read-only map links** for responders or guardians who should not log in: signed URLs
    that expire after a short time and show only one incident, with no location history beyond the
    trail.
@@ -344,3 +473,33 @@ counters, and lockout times are never returned by the API.
 5. **Operational features:** push notifications for responders (Expo Push or FCM), background
    location with a visible foreground-service notification, an audit log of who viewed which
    incident, and load testing with several incidents at once.
+
+## 10. Follow-up changes in this version
+
+Applied from the follow-up list:
+
+- Per-device rate limit, so a school NAT or Wi-Fi does not block all students. Optional trusted
+  proxy headers.
+- Student ID attach + consent + responder verify/reject, with a provider plugin interface for a
+  future PhilSys integration (`backend/identity.py`). No face data or PhilSys numbers collected.
+- Offline SMS now includes GPS coordinates and the map link.
+- `REDACT_LABEL_IN_ALERTS` option for Telegram/ntfy.
+- Committed API tests (`backend/tests/test_api.py`), a demo seed script
+  (`backend/scripts/seed_demo.py`), and GitHub Actions CI (`.github/workflows/ci.yml`).
+- Responder login (`POST /auth/login`, HS256 session tokens), protected dashboard data and ID review
+  API, and required `resolve_token` for resolve and ID attach.
+- 3-second cancel window before an SOS starts, and a clearly labeled test drill mode
+  (`is_drill: true`) that sends no Telegram/ntfy alerts and is marked **DRILL - NO ALERT** on the
+  dashboard.
+- Student safety chat **SOS Buddy** (`POST /chat`) with optional free-tier Gemini (`GEMINI_API_KEY`),
+  a built-in offline safety guide, emergency guidance, and nearby police stations from
+  OpenStreetMap Overpass. Chat messages are not stored.
+- Test accounts in an `accounts` table (`scripts/seed_test_accounts.py`): responder login plus
+  student sign-in on setup/settings that loads the demo profile (`POST /auth/student-login`).
+
+Not applied in this version: real-device test build, responder acknowledgement and escalation,
+ SOS before
+ setup, app disguise and open-PIN lock, post-resolve incident records, push notifications, school
+ scoping, QR setup, PIN hashing on the phone (the plain PIN is needed to start a server-side SOS),
+ hosting, background location, localization, stale-location checks, and load tests. Each stays in
+ the limitations and next steps above.
