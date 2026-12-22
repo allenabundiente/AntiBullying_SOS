@@ -229,11 +229,43 @@
     var POLL_MS = 5000;
     var API_BASE = ""; // same origin as the backend that serves this page
 
-    var map = L.map("map", { zoomControl: true }).setView([14.5995, 120.9842], 12); // Manila default
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    }).addTo(map);
+    var MANILA = [14.5995, 120.9842];
+    var map = null;
+
+    // Create the map only when the dashboard is visible. Leaflet measures the
+    // container on start, and a hidden container has a size of 0 x 0.
+    function initMap() {
+      if (map) return;
+      map = L.map("map", { zoomControl: true }).setView(MANILA, 12);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }).addTo(map);
+    }
+
+    function fitAllIncidents() {
+      if (!map) return;
+      var bounds = L.latLngBounds([]);
+      incidents.forEach(function (it) { bounds.extend([it.lat, it.lng]); });
+      if (bounds.isValid()) {
+        map.fitBounds(bounds.pad(0.3), { maxZoom: 17 });
+      } else {
+        map.setView(MANILA, 12);
+      }
+    }
+
+    function refreshMap() {
+      if (!map) return;
+      requestAnimationFrame(function () {
+        if (!map) return;
+        map.invalidateSize();
+        fitAllIncidents();
+      });
+    }
+
+    window.addEventListener("resize", function () {
+      if (map && !document.body.classList.contains("auth-locked")) map.invalidateSize();
+    });
 
     var listEl = document.getElementById("list");
     var countEl = document.getElementById("count");
@@ -488,9 +520,7 @@
         var item = incidents.get(newIncident);
         map.setView([item.lat, item.lng], 17, { animate: true });
       } else if (firstLoad && active.length > 0) {
-        var bounds = L.latLngBounds([]);
-        incidents.forEach(function (it) { bounds.extend([it.lat, it.lng]); });
-        if (bounds.isValid()) map.fitBounds(bounds.pad(0.3), { maxZoom: 17 });
+        fitAllIncidents();
       }
       firstLoad = false;
 
@@ -529,10 +559,19 @@
       return fetch(API_BASE + path, opts);
     }
 
+    function showDashboard() {
+      document.body.classList.remove("auth-locked");
+      logoutBtn.hidden = false;
+      initMap();
+      refreshMap();
+    }
+
     function clearDashboard() {
       incidents.forEach(function (item) {
-        map.removeLayer(item.marker);
-        map.removeLayer(item.line);
+        if (map) {
+          map.removeLayer(item.marker);
+          map.removeLayer(item.line);
+        }
         item.card.remove();
       });
       incidents.clear();
@@ -621,8 +660,7 @@
           loginError.textContent = "";
           loginBtn.disabled = false;
           loginBtn.textContent = "Sign in";
-          document.body.classList.remove("auth-locked");
-          logoutBtn.hidden = false;
+          showDashboard();
           poll();
         })
         .catch(function (err) {
@@ -642,8 +680,7 @@
       authToken = null;
     }
     if (authToken) {
-      document.body.classList.remove("auth-locked");
-      logoutBtn.hidden = false;
+      showDashboard();
     }
     setInterval(poll, POLL_MS);
     poll();
