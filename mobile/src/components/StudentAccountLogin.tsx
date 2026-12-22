@@ -4,7 +4,7 @@ import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ApiError, studentLogin } from "../api";
-import { PIN_PATTERN } from "../storage";
+import { PIN_PATTERN, saveStudentToken } from "../storage";
 import { useTheme, useThemedStyles } from "../ThemeContext";
 import { radius, spacing, type Theme } from "../theme";
 import type { UserSettings } from "../types";
@@ -38,6 +38,7 @@ export function StudentAccountLogin({ onSignedIn }: StudentAccountLoginProps) {
     setError(null);
     try {
       const response = await studentLogin(cleanUsername, pin);
+      await saveStudentToken(response.access_token);
       const profile = response.profile;
       await onSignedIn({
         pin,
@@ -59,11 +60,11 @@ export function StudentAccountLogin({ onSignedIn }: StudentAccountLoginProps) {
   };
 
   return (
-    <View style={styles.card}>
+    <View style={styles.wrap}>
       <Text style={styles.title}>Test student account</Text>
       <Text style={styles.help}>
         Sign in with a demo student account. Your SOS PIN is the same PIN as the account. You can
-        still set up manually below.
+        still set up manually instead.
       </Text>
 
       <Text style={styles.label}>Username</Text>
@@ -119,13 +120,8 @@ export function StudentAccountLogin({ onSignedIn }: StudentAccountLoginProps) {
 
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
-    card: {
-      backgroundColor: theme.colors.card,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.md,
-      marginBottom: spacing.md,
+    wrap: {
+      marginBottom: spacing.xs,
     },
     title: {
       fontSize: theme.font(16),
@@ -147,10 +143,10 @@ const createStyles = (theme: Theme) =>
       marginBottom: spacing.xs,
     },
     input: {
-      borderWidth: 1.5,
-      borderColor: theme.colors.border,
+      borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
       borderRadius: radius.md,
-      backgroundColor: theme.colors.card,
+      backgroundColor: theme.colors.inputBg,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
       fontSize: theme.font(16),

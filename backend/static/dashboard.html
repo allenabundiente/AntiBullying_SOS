@@ -3,192 +3,559 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#e7f0ff" media="(prefers-color-scheme: light)" />
   <title>Responder Dashboard - Non-Emergency Demo Software</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <style>
     :root {
+      color-scheme: light dark;
+      --bg1: #e7f0ff;
+      --bg2: #f5f7fc;
+      --bg3: #e4f5fa;
+      --glow-a: rgba(59, 130, 246, 0.22);
+      --glow-b: rgba(14, 165, 233, 0.18);
+      --glass: rgba(255, 255, 255, 0.7);
+      --glass-strong: rgba(255, 255, 255, 0.88);
+      --glass-solid: rgba(255, 255, 255, 0.94);
+      --glass-border: rgba(255, 255, 255, 0.9);
+      --hairline: rgba(15, 23, 42, 0.1);
+      --text: #0f172a;
+      --muted: #475569;
+      --faint: #5b6b82;
+      --shadow: rgba(15, 23, 42, 0.16);
+      --accent: #1e293b;
+      --map-bg: #dbe6f5;
       --alarm: #dc2626;
-      --silent: #d97706;
-      --bg: #0f172a;
-      --panel: #111827;
-      --panel-2: #1f2937;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --line: #334155;
-      --drill: #0284c7;
+      --silent: #b45309;
+      --drill: #0369a1;
+      --badge-ink: #ffffff;
+      --good: #15803d;
+      --bad: #b91c1c;
+      --warn: #b45309;
     }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg1: #070d1a;
+        --bg2: #101a2f;
+        --bg3: #0a1a2b;
+        --glow-a: rgba(56, 189, 248, 0.16);
+        --glow-b: rgba(99, 102, 241, 0.16);
+        --glass: rgba(17, 27, 45, 0.72);
+        --glass-strong: rgba(17, 27, 45, 0.88);
+        --glass-solid: rgba(17, 27, 45, 0.95);
+        --glass-border: rgba(255, 255, 255, 0.14);
+        --hairline: rgba(255, 255, 255, 0.12);
+        --text: #f1f5f9;
+        --muted: #cbd5e1;
+        --faint: #94a3b8;
+        --shadow: rgba(0, 0, 0, 0.5);
+        --accent: #f1f5f9;
+        --map-bg: #0f1b2f;
+        --alarm: #dc2626;
+        --silent: #c2410c;
+        --drill: #0369a1;
+        --badge-ink: #ffffff;
+        --good: #4ade80;
+        --bad: #fca5a5;
+        --warn: #fbbf24;
+      }
+    }
+    /* Same color-blind palettes as the student app. */
+    body[data-palette="redGreen"] {
+      --alarm: #c2410c;
+      --silent: #1d4ed8;
+      --drill: #6d28d9;
+    }
+    body[data-palette="blueYellow"] {
+      --alarm: #be123c;
+      --silent: #6d28d9;
+      --drill: #0e7490;
+    }
+
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
     body {
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
       color: var(--text);
+      background: linear-gradient(135deg, var(--bg1), var(--bg2) 50%, var(--bg3));
       display: flex;
       flex-direction: column;
+      overflow: hidden;
     }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(420px 420px at 12% -8%, var(--glow-a), transparent 70%),
+        radial-gradient(460px 460px at 95% 108%, var(--glow-b), transparent 70%);
+    }
+
+    .glass {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 10px 28px var(--shadow);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      backdrop-filter: blur(20px) saturate(140%);
+    }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .glass { background: var(--glass-solid); }
+    }
+
     .demo-banner {
       background: #fde68a;
       color: #422006;
       text-align: center;
-      font-weight: 700;
-      font-size: 13px;
-      letter-spacing: 0.04em;
+      font-weight: 800;
+      font-size: 12px;
+      letter-spacing: 0.06em;
       padding: 6px 12px;
       text-transform: uppercase;
+      position: relative;
+      z-index: 500;
+      border-bottom: 1px solid rgba(217, 119, 6, 0.6);
     }
-    header {
+
+    .app { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; z-index: 1; }
+    body.auth-locked .app { display: none; }
+
+    .topbar {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       padding: 10px 14px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--line);
+      margin: 10px 12px 0;
+      border-radius: 20px;
       flex-wrap: wrap;
+      flex-shrink: 0;
     }
-    header h1 { font-size: 17px; margin: 0; font-weight: 700; }
+    .topbar h1 { font-size: 17px; margin: 0; font-weight: 800; letter-spacing: -0.2px; }
+    .spacer { flex: 1; }
+
     .pill {
       font-size: 12px;
-      padding: 3px 10px;
+      font-weight: 700;
+      padding: 5px 11px;
       border-radius: 999px;
-      background: var(--panel-2);
+      background: var(--glass-strong);
       color: var(--muted);
-      border: 1px solid var(--line);
+      border: 1px solid var(--hairline);
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
-    .pill.live { color: #86efac; border-color: #166534; background: #052e16; }
-    .pill.offline { color: #fca5a5; border-color: #7f1d1d; background: #450a0a; }
-    .spacer { flex: 1; }
+    .pill::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--faint);
+    }
+    .pill.live { color: var(--good); border-color: rgba(21, 128, 61, 0.4); }
+    .pill.live::before { background: var(--good); }
+    .pill.offline { color: var(--bad); border-color: rgba(185, 28, 28, 0.5); }
+    .pill.offline::before { background: var(--bad); }
+
+    .select {
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+      min-height: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--hairline);
+      background: var(--glass-strong);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .palette-label { font-size: 12px; color: var(--muted); font-weight: 700; }
+
+    button { font-family: inherit; }
+    button:focus-visible, .card:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 3px solid var(--drill);
+      outline-offset: 2px;
+    }
+
+    .btn-outline {
+      font-size: 13px;
+      font-weight: 800;
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--hairline);
+      background: var(--glass-strong);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .btn-outline:hover { filter: brightness(1.04); }
+
     main {
       flex: 1;
       display: flex;
+      gap: 12px;
+      padding: 12px;
       min-height: 0;
+      position: relative;
     }
-    #map { flex: 1; min-height: 0; background: #1e293b; }
+
+    #map {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      border-radius: 24px;
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 12px 30px var(--shadow);
+      overflow: hidden;
+      background: var(--map-bg);
+      z-index: 0;
+    }
+
     aside {
-      width: 360px;
+      width: 380px;
+      flex-shrink: 0;
       max-width: 42vw;
-      background: var(--panel);
-      border-left: 1px solid var(--line);
+      border-radius: 24px;
       display: flex;
       flex-direction: column;
       min-height: 0;
+      overflow: hidden;
+      order: -1;
     }
-    aside h2 {
-      font-size: 13px;
+    .sheet-handle { display: none; }
+    .sidebar-head { padding: 14px 14px 8px; flex-shrink: 0; }
+    .sidebar-head h2 {
+      font-size: 12px;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.08em;
       color: var(--muted);
-      margin: 0;
-      padding: 12px 14px 8px;
+      margin: 0 0 8px;
+      font-weight: 800;
     }
-    #list {
-      overflow-y: auto;
-      padding: 0 10px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .empty {
-      color: var(--muted);
-      font-size: 14px;
-      padding: 18px 6px;
-      line-height: 1.5;
-    }
-    .card {
-      background: var(--panel-2);
-      border: 1px solid var(--line);
-      border-left: 6px solid var(--silent);
-      border-radius: 10px;
-      padding: 10px 12px;
-      cursor: pointer;
-    }
-    .card.alarm { border-left-color: var(--alarm); }
-    .card.silent { border-left-color: var(--silent); }
-    .card.drill { border-left-color: var(--drill); border-style: dashed; }
-    .card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-    .card-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 15px; }
-    .badge {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      letter-spacing: 0.05em;
-    }
-    .badge.alarm { background: var(--alarm); color: #fff; }
-    .badge.silent { background: var(--silent); color: #1c0a00; }
-    .badge.drill { background: var(--drill); color: #fff; }
-    .card .who { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
-    .card .addr { font-size: 13px; color: var(--muted); line-height: 1.4; margin-bottom: 6px; word-break: break-word; }
-    .card .meta { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-    .card .elapsed { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-    .card a { color: #93c5fd; text-decoration: none; font-weight: 600; }
-    .card a:hover { text-decoration: underline; }
-    .marker-dot {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      border: 3px solid #fff;
-      box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35);
-    }
-    .marker-dot.alarm { background: var(--alarm); animation: pulse 1s infinite; }
-    .marker-dot.silent { background: var(--silent); }
-    .marker-dot.drill { background: var(--drill); }
-    @keyframes pulse {
-      0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.75); }
-      100% { box-shadow: 0 0 0 16px rgba(220, 38, 38, 0); }
-    }
-    .identity { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); }
-    .identity-text { font-weight: 600; }
-    .identity-text.pending { color: #fcd34d; }
-    .identity-text.verified { color: #86efac; font-weight: 700; }
-    .identity-text.rejected { color: #fca5a5; font-weight: 700; }
-    .identity-actions { display: none; gap: 6px; }
-    .id-btn { font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
-    .id-btn.verify { border-color: #166534; color: #86efac; }
-    .id-btn.reject { border-color: #7f1d1d; color: #fca5a5; }
-    .id-btn:hover { background: #0b1220; }
-    .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); padding: 0 14px 10px; flex-wrap: wrap; }
+    .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
     .legend span { display: inline-flex; align-items: center; gap: 5px; }
     .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
     .swatch.alarm { background: var(--alarm); }
     .swatch.silent { background: var(--silent); }
     .swatch.drill { background: var(--drill); }
-    button.pill { cursor: pointer; font-family: inherit; }
-    button.pill:hover { color: var(--text); border-color: var(--muted); }
-    .login-panel { display: none; flex: 1; align-items: center; justify-content: center; padding: 24px; }
-    body.auth-locked .login-panel { display: flex; }
-    body.auth-locked header, body.auth-locked main { display: none; }
-    .login-card {
-      width: 100%; max-width: 360px; background: var(--panel); border: 1px solid var(--line);
-      border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 6px;
+
+    #list {
+      overflow-y: auto;
+      padding: 0 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      min-height: 0;
     }
-    .login-card h1 { font-size: 19px; margin: 0 0 4px; }
+    .empty {
+      color: var(--muted);
+      font-size: 14px;
+      padding: 18px 8px;
+      line-height: 1.5;
+      text-align: center;
+    }
+
+    .card {
+      background: var(--glass-strong);
+      border: 1px solid var(--glass-border);
+      border-left: 5px solid var(--silent);
+      border-radius: 18px;
+      padding: 12px;
+      cursor: pointer;
+      transition: box-shadow 0.18s ease, transform 0.18s ease;
+    }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .card { background: var(--glass-solid); }
+    }
+    .card.alarm { border-left-color: var(--alarm); }
+    .card.silent { border-left-color: var(--silent); }
+    .card.drill { border-left-color: var(--drill); border-style: dashed; }
+    .card.selected {
+      box-shadow: 0 0 0 2px var(--text), 0 10px 24px var(--shadow);
+    }
+    .card-top { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 2px; }
+    .card .who { font-size: 15px; font-weight: 800; flex: 1; min-width: 0; word-break: break-word; }
+    .card-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--faint); font-weight: 700; }
+    .badge {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      color: var(--badge-ink);
+      background: var(--silent);
+    }
+    .badge.alarm { background: var(--alarm); }
+    .badge.silent { background: var(--silent); }
+    .badge.drill { background: var(--drill); }
+    .badges { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+
+    .addr { font-size: 13px; color: var(--muted); line-height: 1.4; margin: 4px 0 2px; word-break: break-word; }
+    .addr.short { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+    .addr-toggle {
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--drill);
+      background: none;
+      border: none;
+      padding: 4px 0;
+      cursor: pointer;
+      min-height: 28px;
+    }
+    .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; margin-top: 4px; }
+    .elapsed { font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+    .points { font-weight: 700; color: var(--text); }
+    .stale-badge {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      color: var(--warn);
+      border: 1px solid currentColor;
+      background: transparent;
+    }
+    .loc-stale { color: var(--warn); font-weight: 800; }
+    .ack-line { font-size: 12px; margin-top: 6px; color: var(--muted); }
+    .ack-line.done { color: var(--good); font-weight: 800; }
+
+    .card-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .btn {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      min-height: 38px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      flex: 1;
+      border: 1px solid var(--glass-border);
+      background: var(--glass);
+      color: var(--text);
+    }
+    .btn.ack { border-color: rgba(3, 105, 161, 0.55); color: var(--drill); }
+    .btn.resolve { background: var(--alarm); color: #fff; border-color: transparent; }
+    .btn:disabled { opacity: 0.55; cursor: default; }
+    .btn:hover:not(:disabled) { filter: brightness(1.05); }
+
+    .identity { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); }
+    .identity-text { font-weight: 600; }
+    .identity-text.pending { color: var(--warn); }
+    .identity-text.verified { color: var(--good); font-weight: 800; }
+    .identity-text.rejected { color: var(--bad); font-weight: 800; }
+    .identity-actions { display: none; gap: 6px; }
+    .id-btn {
+      font: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .id-btn.verify { border-color: rgba(21, 128, 61, 0.5); color: var(--good); }
+    .id-btn.reject { border-color: rgba(185, 28, 28, 0.5); color: var(--bad); }
+    .card a { color: var(--drill); text-decoration: none; font-weight: 700; font-size: 12px; }
+    .card a:hover { text-decoration: underline; }
+
+    /* Map markers: pulsing dot plus a name label, colored by mode. */
+    .ping { position: relative; width: 0; height: 0; }
+    .ping-halo {
+      position: absolute;
+      left: -18px;
+      top: -18px;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--ping-color);
+      opacity: 0.35;
+      animation: ping-pulse 1.6s ease-out infinite;
+    }
+    .ping-dot {
+      position: absolute;
+      left: -9px;
+      top: -9px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--ping-color);
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .ping.alarm { --ping-color: var(--alarm); }
+    .ping.silent { --ping-color: var(--silent); }
+    .ping.drill { --ping-color: var(--drill); }
+    .ping-label {
+      position: absolute;
+      left: -70px;
+      top: 14px;
+      width: 140px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #fff;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      padding: 2px 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    }
+    .ping.selected .ping-dot { transform: scale(1.25); box-shadow: 0 0 0 3px var(--ping-color), 0 0 0 5px #fff; }
+    .ping.selected .ping-label { background: var(--ping-color); border-color: #fff; }
+    @keyframes ping-pulse {
+      0% { transform: scale(0.5); opacity: 0.55; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ping-halo { animation: none; opacity: 0.3; }
+      .card, .sheet { transition: none !important; }
+    }
+
+    .leaflet-popup-content-wrapper { border-radius: 16px; }
+    .leaflet-popup-content { font-size: 13px; line-height: 1.45; }
+
+    /* Login panel */
+    .login-panel {
+      display: none;
+      flex: 1;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+      z-index: 1;
+    }
+    body.auth-locked .login-panel { display: flex; }
+    .login-card {
+      width: 100%;
+      max-width: 380px;
+      border-radius: 26px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .login-card h1 { font-size: 20px; margin: 0 0 4px; }
     .login-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
-    .login-card label { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 8px; }
+    .login-card label { font-size: 12px; font-weight: 800; color: var(--muted); margin-top: 10px; }
     .login-card input {
-      font: inherit; font-size: 15px; padding: 10px; border-radius: 8px;
-      border: 1px solid var(--line); background: var(--bg); color: var(--text);
+      font: inherit;
+      font-size: 15px;
+      padding: 11px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-strong);
+      color: var(--text);
     }
     .login-card button {
-      margin-top: 12px; font: inherit; font-weight: 700; font-size: 15px; padding: 10px;
-      border-radius: 8px; border: none; background: var(--silent); color: #1c0a00; cursor: pointer;
+      margin-top: 14px;
+      font: inherit;
+      font-weight: 800;
+      font-size: 15px;
+      min-height: 46px;
+      padding: 10px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: var(--bg1);
+      cursor: pointer;
     }
-    .login-card button:hover { background: #f59e0b; }
+    @media (prefers-color-scheme: dark) {
+      .login-card button { background: #f1f5f9; color: #0f172a; }
+    }
     .login-card button:disabled { opacity: 0.6; cursor: default; }
-    .login-error { color: #fca5a5; font-size: 13px; min-height: 18px; margin-top: 6px; }
-    @media (max-width: 760px) {
-      main { flex-direction: column; }
-      #map { height: 46vh; flex: none; }
-      aside { width: 100%; max-width: none; border-left: none; border-top: 1px solid var(--line); flex: 1; }
-      header h1 { font-size: 15px; }
+    .login-error { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 6px; font-weight: 600; }
+
+    /* Confirm modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 15, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 1000;
+    }
+    .modal-backdrop[hidden] { display: none; }
+    .modal-card {
+      width: 100%;
+      max-width: 400px;
+      border-radius: 24px;
+      padding: 20px;
+      background: var(--glass-solid);
+      color: var(--text);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 20px 50px var(--shadow);
+    }
+    .modal-card h2 { margin: 0 0 8px; font-size: 18px; }
+    .modal-card p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+    .modal-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+    .modal-actions .btn { flex: 1 1 120px; min-height: 44px; }
+
+    /* Narrow screens: map on top, draggable incident sheet below. */
+    @media (max-width: 959px) {
+      main { display: block; padding: 10px; }
+      #map { height: 100%; }
+      aside.sheet {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
+        width: auto;
+        max-width: none;
+        height: 72%;
+        max-height: 560px;
+        z-index: 400;
+        transform: translateY(0);
+        transition: transform 0.22s ease;
+        box-shadow: 0 -10px 34px var(--shadow);
+      }
+      aside.sheet.collapsed { transform: translateY(var(--sheet-collapsed, 72%)); }
+      aside.sheet.dragging { transition: none; }
+      .sheet-handle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 28px;
+        flex-shrink: 0;
+        cursor: grab;
+        touch-action: none;
+        background: none;
+        border: none;
+        padding: 0;
+        width: 100%;
+      }
+      .sheet-handle span {
+        width: 46px;
+        height: 5px;
+        border-radius: 999px;
+        background: var(--muted);
+        opacity: 0.6;
+      }
+      .topbar { gap: 6px; padding: 8px 10px; }
+      .topbar h1 { font-size: 15px; }
+      .palette-label { display: none; }
+      .hide-small { display: none; }
+      .sidebar-head { padding-top: 4px; }
     }
   </style>
 </head>
-<body class="auth-locked">
+<body class="auth-locked" data-palette="standard">
   <div class="demo-banner">Non-Emergency Demo Software</div>
+
   <section id="loginPanel" class="login-panel" aria-label="Responder sign in">
-    <form id="loginForm" class="login-card">
+    <form id="loginForm" class="login-card glass">
       <h1>Responder sign in</h1>
       <p>Sign in with the responder account set in backend/.env. This dashboard shows student location data.</p>
       <label for="loginUser">Username</label>
@@ -199,27 +566,53 @@
       <p id="loginError" class="login-error" role="alert"></p>
     </form>
   </section>
-  <header>
-    <h1>Responder Dashboard</h1>
-    <span id="statusPill" class="pill">Connecting...</span>
-    <span class="spacer"></span>
-    <span id="updatedPill" class="pill">Not updated yet</span>
-    <button id="logoutBtn" class="pill" type="button" hidden>Sign out</button>
-  </header>
-  <main>
-    <div id="map" role="application" aria-label="Map of active SOS incidents"></div>
-    <aside>
-      <h2>Active incidents (<span id="count">0</span>)</h2>
-      <div class="legend">
-        <span><i class="swatch alarm"></i>Loud alarm</span>
-        <span><i class="swatch silent"></i>Silent SOS</span>
-        <span><i class="swatch drill"></i>Test drill (no alert)</span>
+
+  <div class="app" id="app">
+    <header class="topbar glass">
+      <h1>Responder Dashboard</h1>
+      <span id="statusPill" class="pill">Connecting...</span>
+      <span class="spacer"></span>
+      <label class="palette-label" for="paletteSelect">Colors</label>
+      <select id="paletteSelect" class="select" aria-label="Marker color palette">
+        <option value="standard">Standard</option>
+        <option value="redGreen">Red-green safe</option>
+        <option value="blueYellow">Blue-yellow safe</option>
+      </select>
+      <span id="updatedPill" class="pill hide-small">Not updated yet</span>
+      <button id="logoutBtn" class="btn-outline" type="button" hidden>Sign out</button>
+    </header>
+
+    <main>
+      <aside id="sheet" class="sheet glass" aria-label="Active incidents">
+        <button type="button" id="sheetHandle" class="sheet-handle" aria-label="Show or hide incident list">
+          <span></span>
+        </button>
+        <div class="sidebar-head">
+          <h2>Active incidents (<span id="count">0</span>)</h2>
+          <div class="legend">
+            <span><i class="swatch alarm"></i>Loud alarm</span>
+            <span><i class="swatch silent"></i>Silent SOS</span>
+            <span><i class="swatch drill"></i>Test drill</span>
+          </div>
+        </div>
+        <div id="list" aria-live="polite">
+          <div class="empty">No active incidents. This page checks for new alerts every 5 seconds.</div>
+        </div>
+      </aside>
+      <div id="map" role="application" aria-label="Map of active SOS incidents"></div>
+    </main>
+  </div>
+
+  <div id="confirmBackdrop" class="modal-backdrop" hidden>
+    <div class="modal-card glass" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">Confirm</h2>
+      <p id="confirmMessage"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirmCancel" class="btn">Cancel</button>
+        <button type="button" id="confirmOk" class="btn resolve">Confirm</button>
       </div>
-      <div id="list" aria-live="polite">
-        <div class="empty">No active incidents. This page checks for new alerts every 5 seconds.</div>
-      </div>
-    </aside>
-  </main>
+    </div>
+  </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -227,45 +620,31 @@
     "use strict";
 
     var POLL_MS = 5000;
+    var STALE_AFTER_MS = 60000;
+    var CONNECTION_LOST_AFTER_MS = 15000;
     var API_BASE = ""; // same origin as the backend that serves this page
 
     var MANILA = [14.5995, 120.9842];
+    var TOKEN_KEY = "sos_responder_token";
+    var PALETTE_KEY = "sos_dashboard_palette";
+    var reduceMotion = false;
+    try {
+      reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (e) { reduceMotion = false; }
+
     var map = null;
+    var authToken = null;
+    var polling = false;
+    var firstLoadDone = false;
+    var lastSuccessAt = 0;
+    var selectedId = null;
+    var onlineState = "connecting"; // connecting | live | offline
+    var actionIds = new Set();
+    var reviewingIds = new Set();
+    var confirmAction = null;
 
-    // Create the map only when the dashboard is visible. Leaflet measures the
-    // container on start, and a hidden container has a size of 0 x 0.
-    function initMap() {
-      if (map) return;
-      map = L.map("map", { zoomControl: true }).setView(MANILA, 12);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      }).addTo(map);
-    }
-
-    function fitAllIncidents() {
-      if (!map) return;
-      var bounds = L.latLngBounds([]);
-      incidents.forEach(function (it) { bounds.extend([it.lat, it.lng]); });
-      if (bounds.isValid()) {
-        map.fitBounds(bounds.pad(0.3), { maxZoom: 17 });
-      } else {
-        map.setView(MANILA, 12);
-      }
-    }
-
-    function refreshMap() {
-      if (!map) return;
-      requestAnimationFrame(function () {
-        if (!map) return;
-        map.invalidateSize();
-        fitAllIncidents();
-      });
-    }
-
-    window.addEventListener("resize", function () {
-      if (map && !document.body.classList.contains("auth-locked")) map.invalidateSize();
-    });
+    // incident_id -> { card, refs..., marker, line, createdMs, lat, lng, data }
+    var incidents = new Map();
 
     var listEl = document.getElementById("list");
     var countEl = document.getElementById("count");
@@ -277,26 +656,16 @@
     var loginPass = document.getElementById("loginPass");
     var loginBtn = document.getElementById("loginBtn");
     var loginError = document.getElementById("loginError");
-    var TOKEN_KEY = "sos_responder_token";
-    var authToken = null;
+    var paletteSelect = document.getElementById("paletteSelect");
+    var sheetEl = document.getElementById("sheet");
+    var sheetHandle = document.getElementById("sheetHandle");
+    var confirmBackdrop = document.getElementById("confirmBackdrop");
+    var confirmTitle = document.getElementById("confirmTitle");
+    var confirmMessage = document.getElementById("confirmMessage");
+    var confirmOk = document.getElementById("confirmOk");
+    var confirmCancel = document.getElementById("confirmCancel");
 
-    // incident_id -> { card, elapsedEl, marker, line, createdMs, lat, lng, data }
-    var incidents = new Map();
-    var seenIds = new Set();
-    var knownIds = new Set();
-    var reviewingIds = new Set();
-    var firstLoad = true;
-
-    function pad(n) { return n < 10 ? "0" + n : "" + n; }
-
-    function formatElapsed(ms) {
-      var total = Math.max(0, Math.floor(ms / 1000));
-      var h = Math.floor(total / 3600);
-      var m = Math.floor((total % 3600) / 60);
-      var s = total % 60;
-      return h > 0 ? h + ":" + pad(m) + ":" + pad(s) : m + ":" + pad(s);
-    }
-
+    // ------------------------------------------------------------------ helpers
     function el(tag, className, text) {
       var node = document.createElement(tag);
       if (className) node.className = className;
@@ -304,34 +673,203 @@
       return node;
     }
 
+    function escapeHtml(value) {
+      return String(value === undefined || value === null ? "" : value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function shortName(name) {
+      var text = String(name || "Student");
+      return text.length > 22 ? text.slice(0, 21) + "…" : text;
+    }
+
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+
+    /** Long durations read as "1d 3h", "2h 15m", "3m", "42s". */
+    function formatDuration(ms) {
+      var total = Math.max(0, Math.floor(ms / 1000));
+      var d = Math.floor(total / 86400);
+      var h = Math.floor((total % 86400) / 3600);
+      var m = Math.floor((total % 3600) / 60);
+      var s = total % 60;
+      if (d > 0) return d + "d " + h + "h";
+      if (h > 0) return h + "h " + m + "m";
+      if (m > 0) return m + "m";
+      return s + "s";
+    }
+
+    /** Short relative time, for example "3m ago". */
+    function formatAgo(ms) {
+      var s = Math.max(0, Math.floor(ms / 1000));
+      if (s < 5) return "just now";
+      if (s < 60) return s + "s ago";
+      var m = Math.floor(s / 60);
+      if (m < 60) return m + "m ago";
+      var h = Math.floor(m / 60);
+      if (h < 24) return h + "h ago";
+      return Math.floor(h / 24) + "d ago";
+    }
+
+    function parseTs(iso) {
+      var value = Date.parse(iso || "");
+      return Number.isFinite(value) ? value : 0;
+    }
+
+    function lastPointTime(inc) {
+      var pts = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs : [];
+      if (pts.length > 0) return parseTs(pts[pts.length - 1].ts);
+      return parseTs(inc.created_at);
+    }
+
+    function setPalette(value) {
+      var allowed = ["standard", "redGreen", "blueYellow"];
+      var next = allowed.indexOf(value) >= 0 ? value : "standard";
+      document.body.setAttribute("data-palette", next);
+      paletteSelect.value = next;
+      try { localStorage.setItem(PALETTE_KEY, next); } catch (e) { /* storage blocked */ }
+      incidents.forEach(function (item) {
+        refreshMarkerIcon(item);
+        if (item.line && item.data) item.line.setStyle({ color: lineColor(item.data) });
+      });
+    }
+
+    // --------------------------------------------------------------------- map
+    // Create the map only when the dashboard is visible. Leaflet measures the
+    // container on start, and a hidden container has a size of 0 x 0.
+    function initMap() {
+      if (map) return;
+      map = L.map("map", { zoomControl: true, attributionControl: true }).setView(MANILA, 12);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }).addTo(map);
+    }
+
+    function invalidateMap() {
+      if (!map) return;
+      requestAnimationFrame(function () {
+        if (map) map.invalidateSize();
+      });
+    }
+
+    function fitAllIncidents() {
+      if (!map) return;
+      var bounds = L.latLngBounds([]);
+      incidents.forEach(function (it) { bounds.extend([it.lat, it.lng]); });
+      if (bounds.isValid()) {
+        map.fitBounds(bounds.pad(0.35), { maxZoom: 17, animate: !reduceMotion });
+      } else {
+        map.setView(MANILA, 12, { animate: false });
+      }
+    }
+
+    function centerOnIncident(item) {
+      if (!map || !item) return;
+      var zoom = Math.max(map.getZoom(), 16);
+      map.setView([item.lat, item.lng], zoom, { animate: !reduceMotion });
+    }
+
+    window.addEventListener("resize", function () {
+      if (map && !document.body.classList.contains("auth-locked")) map.invalidateSize();
+      updateCollapsedOffset();
+    });
+
+    function refreshMarkerIcon(item) {
+      if (!item || !item.marker) return;
+      var inc = item.data;
+      var visual = inc.is_drill ? "drill" : inc.mode === "alarm" ? "alarm" : "silent";
+      var selected = item.id === selectedId;
+      var html =
+        '<div class="ping ' + visual + (selected ? " selected" : "") + '">' +
+          '<span class="ping-halo"></span>' +
+          '<span class="ping-dot"></span>' +
+          '<span class="ping-label">' + escapeHtml(shortName(inc.user_label)) + '</span>' +
+        '</div>';
+      item.marker.setIcon(L.divIcon({
+        className: "",
+        html: html,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+        popupAnchor: [0, -10]
+      }));
+      item.marker.setZIndexOffset(inc.is_drill ? 300 : inc.mode === "alarm" ? 700 : 500);
+    }
+
+    function trailCoords(inc) {
+      var pts = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs : [];
+      var coords = pts.map(function (p) { return [p.lat, p.lng]; });
+      if (coords.length === 0) coords.push([inc.lat, inc.lng]);
+      return coords;
+    }
+
+    function cssColor(name) {
+      return getComputedStyle(document.body).getPropertyValue(name).trim() || "#0369a1";
+    }
+
+    function lineColor(inc) {
+      return inc.is_drill ? cssColor("--drill") : inc.mode === "alarm" ? cssColor("--alarm") : cssColor("--silent");
+    }
+
+    // ------------------------------------------------------------------- cards
     function buildCard(inc) {
-      var mode = inc.mode === "alarm" ? "alarm" : "silent";
-      var isDrill = Boolean(inc.is_drill);
-      var card = el("div", "card " + mode + (isDrill ? " drill" : ""));
+      var visual = inc.is_drill ? "drill" : inc.mode === "alarm" ? "alarm" : "silent";
+      var card = el("div", "card " + visual + " " + (inc.mode === "alarm" ? "alarm" : "silent") + (inc.is_drill ? " drill" : ""));
       card.setAttribute("role", "button");
       card.setAttribute("tabindex", "0");
-      card.setAttribute("aria-label", (isDrill ? "Test drill, no alert. " : "") + (mode === "alarm" ? "Loud alarm" : "Silent SOS") + " incident " + inc.incident_id + ", " + inc.user_label);
+      card.dataset.id = inc.incident_id;
 
       var top = el("div", "card-top");
-      top.appendChild(el("span", "card-id", "#" + inc.incident_id));
-      if (isDrill) top.appendChild(el("span", "badge drill", "DRILL - NO ALERT"));
-      top.appendChild(el("span", "badge " + mode, mode === "alarm" ? "ALARM" : "SILENT"));
+      var who = el("div", "who", inc.user_label);
+      top.appendChild(who);
+      var badges = el("div", "badges");
+      if (inc.is_drill) badges.appendChild(el("span", "badge drill", "DRILL"));
+      badges.appendChild(el("span", "badge " + (inc.mode === "alarm" ? "alarm" : "silent"), inc.mode === "alarm" ? "ALARM" : "SILENT"));
+      top.appendChild(badges);
       card.appendChild(top);
 
-      card.appendChild(el("div", "who", inc.user_label));
-      card.appendChild(el("div", "addr", inc.address || "Address not available"));
+      card.appendChild(el("div", "card-id", "#" + inc.incident_id));
 
-      var meta = el("div", "meta");
-      var elapsedEl = el("span", "elapsed", "0:00");
+      var addr = el("div", "addr short", inc.address || "Address not available");
+      card.appendChild(addr);
+      var addrToggle = el("button", "addr-toggle", "More");
+      addrToggle.type = "button";
+      addrToggle.setAttribute("aria-expanded", "false");
+      addrToggle.setAttribute("aria-label", "Show full address");
+      addrToggle.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var expanded = addr.classList.toggle("short") === false;
+        addrToggle.textContent = expanded ? "Less" : "More";
+        addrToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+        addrToggle.setAttribute("aria-label", expanded ? "Shorten address" : "Show full address");
+      });
+      card.appendChild(addrToggle);
+
+      var meta1 = el("div", "meta");
+      var elapsedEl = el("span", "elapsed", "0s");
       elapsedEl.title = "Time since the SOS started";
-      meta.appendChild(elapsedEl);
-      meta.appendChild(el("span", "", "Started " + new Date(inc.created_at).toLocaleTimeString()));
-      var pointsEl = el("span", "points", "");
-      meta.appendChild(pointsEl);
-      card.appendChild(meta);
+      var startedAgoEl = el("span", "started-ago", "Started just now");
+      meta1.appendChild(elapsedEl);
+      meta1.appendChild(startedAgoEl);
+      card.appendChild(meta1);
+
+      var meta2 = el("div", "meta");
+      var locAgeEl = el("span", "loc-age", "Updated just now");
+      var staleEl = el("span", "stale-badge", "Stale location");
+      staleEl.hidden = true;
+      var pointsEl = el("span", "points", "0 points");
+      meta2.appendChild(locAgeEl);
+      meta2.appendChild(staleEl);
+      meta2.appendChild(pointsEl);
+      card.appendChild(meta2);
+
+      var ackLine = el("div", "ack-line", "Not acknowledged");
+      card.appendChild(ackLine);
 
       var linkRow = el("div", "meta");
-      linkRow.style.marginTop = "6px";
       var link = el("a", "", "Open in OSM");
       link.href = inc.maps_link;
       link.target = "_blank";
@@ -357,22 +895,38 @@
       identityRow.appendChild(identityActions);
       card.appendChild(identityRow);
 
-      function focusIncident() {
-        var item = incidents.get(inc.incident_id);
-        if (item) {
-          map.setView([item.lat, item.lng], Math.max(map.getZoom(), 16), { animate: true });
-          item.marker.openPopup();
-        }
+      var actions = el("div", "card-actions");
+      var ackBtn = el("button", "btn ack", "Acknowledge");
+      ackBtn.type = "button";
+      ackBtn.addEventListener("click", function (ev) { ev.stopPropagation(); acknowledge(inc.incident_id); });
+      ackBtn.addEventListener("keydown", function (ev) { ev.stopPropagation(); });
+      var resolveBtn = el("button", "btn resolve", "Resolve");
+      resolveBtn.type = "button";
+      resolveBtn.addEventListener("click", function (ev) { ev.stopPropagation(); askResolve(inc.incident_id); });
+      resolveBtn.addEventListener("keydown", function (ev) { ev.stopPropagation(); });
+      actions.appendChild(ackBtn);
+      actions.appendChild(resolveBtn);
+      card.appendChild(actions);
+
+      function select() {
+        selectIncident(inc.incident_id, true);
       }
-      card.addEventListener("click", focusIncident);
+      card.addEventListener("click", select);
       card.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); focusIncident(); }
+        if (ev.target !== card) return;
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(); }
       });
 
       return {
         card: card,
         elapsedEl: elapsedEl,
+        startedAgoEl: startedAgoEl,
+        locAgeEl: locAgeEl,
+        staleEl: staleEl,
         pointsEl: pointsEl,
+        ackLine: ackLine,
+        ackBtn: ackBtn,
+        resolveBtn: resolveBtn,
         identityText: identityText,
         identityActions: identityActions
       };
@@ -392,6 +946,263 @@
       item.identityText.textContent = label;
       item.identityText.className = "identity-text " + ident.status;
       item.identityActions.style.display = ident.status === "pending" ? "inline-flex" : "none";
+    }
+
+    function refreshTimeLabels(item, now) {
+      var inc = item.data;
+      item.elapsedEl.textContent = formatDuration(now - item.createdMs);
+      item.startedAgoEl.textContent = "Started " + formatAgo(now - item.createdMs);
+      var lastMs = lastPointTime(inc);
+      var age = now - lastMs;
+      var points = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs.length : 0;
+      item.locAgeEl.textContent = points > 0 ? "Updated " + formatAgo(age) : "No location updates yet";
+      var stale = points > 0 && age > STALE_AFTER_MS;
+      item.staleEl.hidden = !stale;
+      item.locAgeEl.classList.toggle("loc-stale", stale);
+      item.pointsEl.textContent = points + (points === 1 ? " point" : " points");
+    }
+
+    function selectIncident(id, center) {
+      var item = incidents.get(id);
+      if (!item) return;
+      selectedId = id;
+      incidents.forEach(function (other, otherId) {
+        other.card.classList.toggle("selected", otherId === id);
+        refreshMarkerIcon(other);
+        if (other.line) {
+          other.line.setStyle({ weight: otherId === id ? 6 : 4, opacity: otherId === id ? 1 : 0.8 });
+        }
+      });
+      if (center) centerOnIncident(item);
+      try { item.card.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" }); } catch (e) { /* older browsers */ }
+    }
+
+    function sortCards(active) {
+      var ordered = active.slice().sort(function (a, b) {
+        if (Boolean(a.is_drill) !== Boolean(b.is_drill)) return a.is_drill ? 1 : -1;
+        if (a.mode !== b.mode) return a.mode === "alarm" ? -1 : 1;
+        return parseTs(b.created_at) - parseTs(a.created_at);
+      });
+      var current = [];
+      Array.prototype.forEach.call(listEl.children, function (child) {
+        if (child.dataset && child.dataset.id) current.push(child.dataset.id);
+      });
+      var wanted = ordered.map(function (inc) { return inc.incident_id; });
+      if (current.join(",") === wanted.join(",")) return;
+      ordered.forEach(function (inc) {
+        var it = incidents.get(inc.incident_id);
+        if (it) listEl.appendChild(it.card);
+      });
+    }
+
+    // ----------------------------------------------------------------- render
+    function render(active) {
+      var activeIds = new Set(active.map(function (inc) { return inc.incident_id; }));
+
+      incidents.forEach(function (item, id) {
+        if (!activeIds.has(id)) {
+          if (map) {
+            map.removeLayer(item.marker);
+            map.removeLayer(item.line);
+          }
+          item.card.remove();
+          incidents.delete(id);
+          if (selectedId === id) selectedId = null;
+        }
+      });
+
+      active.forEach(function (inc) {
+        var coords = trailCoords(inc);
+        var last = coords[coords.length - 1];
+        var item = incidents.get(inc.incident_id);
+
+        if (!item) {
+          var parts = buildCard(inc);
+          listEl.appendChild(parts.card);
+          var marker = null;
+          var line = null;
+          if (map) {
+            marker = L.marker(last, {
+              icon: L.divIcon({ className: "", html: "", iconSize: [0, 0], iconAnchor: [0, 0] }),
+              riseOnHover: true
+            }).addTo(map);
+            line = L.polyline(coords, {
+              color: lineColor(inc),
+              weight: 4,
+              opacity: 0.8
+            }).addTo(map);
+          }
+          item = {
+            id: inc.incident_id,
+            card: parts.card,
+            elapsedEl: parts.elapsedEl,
+            startedAgoEl: parts.startedAgoEl,
+            locAgeEl: parts.locAgeEl,
+            staleEl: parts.staleEl,
+            pointsEl: parts.pointsEl,
+            ackLine: parts.ackLine,
+            ackBtn: parts.ackBtn,
+            resolveBtn: parts.resolveBtn,
+            identityText: parts.identityText,
+            identityActions: parts.identityActions,
+            marker: marker,
+            line: line,
+            createdMs: parseTs(inc.created_at) || Date.now(),
+            lat: last[0],
+            lng: last[1],
+            data: inc
+          };
+          incidents.set(inc.incident_id, item);
+          if (marker) {
+            marker.on("click", function () { selectIncident(inc.incident_id, true); });
+          }
+          refreshMarkerIcon(item);
+        } else {
+          item.data = inc;
+          item.lat = last[0];
+          item.lng = last[1];
+          if (item.marker) {
+            item.marker.setLatLng(last);
+            refreshMarkerIcon(item);
+          }
+          if (item.line) {
+            item.line.setLatLngs(coords);
+            item.line.setStyle({ color: lineColor(inc) });
+          }
+        }
+
+        refreshTimeLabels(item, Date.now());
+        updateIdentity(item, inc);
+
+        var acked = Boolean(inc.acknowledged_at);
+        item.ackLine.textContent = acked
+          ? "Acknowledged " + formatAgo(Date.now() - parseTs(inc.acknowledged_at)) + (inc.acknowledged_by ? " by " + inc.acknowledged_by : "")
+          : "Not acknowledged";
+        item.ackLine.classList.toggle("done", acked);
+        var busy = actionIds.has(inc.incident_id);
+        item.ackBtn.disabled = acked || busy;
+        item.ackBtn.textContent = busy ? "Saving..." : acked ? "Acknowledged" : "Acknowledge";
+        item.resolveBtn.disabled = busy;
+        item.card.classList.toggle("selected", inc.incident_id === selectedId);
+
+        if (item.marker) {
+          item.marker.setPopupContent(
+            (inc.is_drill ? "<strong>DRILL - NO ALERT</strong><br>" : "") +
+            "<strong>#" + escapeHtml(inc.incident_id) + "</strong> (" + (inc.mode === "alarm" ? "ALARM" : "SILENT") + ")<br>" +
+            escapeHtml(inc.user_label) + "<br>" + escapeHtml(inc.address || "")
+          );
+        }
+      });
+
+      countEl.textContent = String(active.length);
+
+      if (active.length === 0) {
+        if (!listEl.querySelector(".empty")) {
+          listEl.appendChild(el("div", "empty", "No active incidents. This page checks for new alerts every 5 seconds."));
+        }
+      } else {
+        var empty = listEl.querySelector(".empty");
+        if (empty) empty.remove();
+      }
+
+      sortCards(active);
+
+      // Fit all active pings only on the first load. Later 5-second refreshes
+      // must not move the map.
+      if (!firstLoadDone) {
+        firstLoadDone = true;
+        fitAllIncidents();
+      }
+    }
+
+    function tick() {
+      var now = Date.now();
+      incidents.forEach(function (item) { refreshTimeLabels(item, now); });
+      if (onlineState === "live" && lastSuccessAt && now - lastSuccessAt > CONNECTION_LOST_AFTER_MS) {
+        setOnline(false, "No answer from the server");
+      }
+    }
+    setInterval(tick, 1000);
+
+    function setOnline(ok, message) {
+      if (ok) {
+        onlineState = "live";
+        statusPill.textContent = "Live";
+        statusPill.className = "pill live";
+        statusPill.title = "Updating every 5 seconds";
+      } else {
+        onlineState = "offline";
+        statusPill.textContent = "Connection lost";
+        statusPill.className = "pill offline";
+        statusPill.title = message || "Trying to reconnect";
+      }
+    }
+
+    // ------------------------------------------------------------------ network
+    function authFetch(path, options) {
+      var opts = options || {};
+      var headers = opts.headers || {};
+      if (authToken) headers["Authorization"] = "Bearer " + authToken;
+      opts.headers = headers;
+      opts.cache = "no-store";
+      return fetch(API_BASE + path, opts);
+    }
+
+    function acknowledge(id) {
+      if (actionIds.has(id)) return;
+      actionIds.add(id);
+      var item = incidents.get(id);
+      if (item) { item.ackBtn.disabled = true; item.ackBtn.textContent = "Saving..."; }
+      authFetch("/sos/" + encodeURIComponent(id) + "/acknowledge", { method: "POST" })
+        .then(function (res) {
+          if (res.status === 401) { showLogin("Session expired. Sign in again."); return null; }
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          actionIds.delete(id);
+          if (data === null) return;
+          updatedPill.textContent = "Acknowledged " + new Date().toLocaleTimeString();
+          poll();
+        })
+        .catch(function (err) {
+          actionIds.delete(id);
+          updatedPill.textContent = "Acknowledge failed: " + (err && err.message ? err.message : "error");
+          poll();
+        });
+    }
+
+    function askResolve(id) {
+      var item = incidents.get(id);
+      var name = item ? item.data.user_label : "this incident";
+      openConfirm({
+        title: "Resolve this SOS?",
+        message: "This closes the SOS for " + name + ". Location tracking stops and the incident leaves the active list.",
+        confirmLabel: "Resolve SOS",
+        onConfirm: function () { resolveIncident(id); }
+      });
+    }
+
+    function resolveIncident(id) {
+      if (actionIds.has(id)) return;
+      actionIds.add(id);
+      authFetch("/sos/" + encodeURIComponent(id) + "/responder-resolve", { method: "POST" })
+        .then(function (res) {
+          if (res.status === 401) { showLogin("Session expired. Sign in again."); return null; }
+          if (!res.ok && res.status !== 409) throw new Error("HTTP " + res.status);
+          return true;
+        })
+        .then(function (ok) {
+          actionIds.delete(id);
+          if (ok === null) return;
+          updatedPill.textContent = "Resolved " + new Date().toLocaleTimeString();
+          poll();
+        })
+        .catch(function (err) {
+          actionIds.delete(id);
+          updatedPill.textContent = "Resolve failed: " + (err && err.message ? err.message : "error");
+          poll();
+        });
     }
 
     function reviewIdentity(id, decision) {
@@ -419,151 +1230,12 @@
         });
     }
 
-    function trailCoords(inc) {
-      var pts = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs : [];
-      var coords = pts.map(function (p) { return [p.lat, p.lng]; });
-      if (coords.length === 0) coords.push([inc.lat, inc.lng]);
-      return coords;
-    }
-
-    function render(active) {
-      var activeIds = new Set(active.map(function (inc) { return inc.incident_id; }));
-      var newIncident = null;
-
-      // Remove incidents that are no longer active (resolved or expired).
-      incidents.forEach(function (item, id) {
-        if (!activeIds.has(id)) {
-          map.removeLayer(item.marker);
-          map.removeLayer(item.line);
-          item.card.remove();
-          incidents.delete(id);
-        }
-      });
-
-      active.forEach(function (inc) {
-        var mode = inc.mode === "alarm" ? "alarm" : "silent";
-        var isDrill = Boolean(inc.is_drill);
-        var visual = isDrill ? "drill" : mode;
-        var lineColor = isDrill ? "#0284c7" : (mode === "alarm" ? "#dc2626" : "#d97706");
-        var coords = trailCoords(inc);
-        var last = coords[coords.length - 1];
-        var item = incidents.get(inc.incident_id);
-
-        if (!item) {
-          var parts = buildCard(inc);
-          listEl.appendChild(parts.card);
-
-          var icon = L.divIcon({
-            className: "",
-            html: '<div class="marker-dot ' + visual + '"></div>',
-            iconSize: [22, 22],
-            iconAnchor: [11, 11],
-            popupAnchor: [0, -12]
-          });
-          var marker = L.marker(last, { icon: icon, zIndexOffset: isDrill ? 500 : (mode === "alarm" ? 1000 : 0) }).addTo(map);
-          var line = L.polyline(coords, {
-            color: lineColor,
-            weight: 4,
-            opacity: 0.85
-          }).addTo(map);
-          item = {
-            card: parts.card,
-            elapsedEl: parts.elapsedEl,
-            pointsEl: parts.pointsEl,
-            identityText: parts.identityText,
-            identityActions: parts.identityActions,
-            marker: marker,
-            line: line,
-            createdMs: Date.parse(inc.created_at) || Date.now(),
-            lat: last[0],
-            lng: last[1],
-            data: inc
-          };
-          incidents.set(inc.incident_id, item);
-          if (!knownIds.has(inc.incident_id)) {
-            knownIds.add(inc.incident_id);
-            if (!firstLoad) newIncident = inc.incident_id;
-          }
-        } else {
-          // Mode can never change, but re-apply styling cheaply in case of edits.
-          item.card.className = "card " + mode + (isDrill ? " drill" : "");
-          item.marker.setLatLng(last);
-          item.line.setLatLngs(coords);
-          item.line.setStyle({ color: lineColor });
-          item.lat = last[0];
-          item.lng = last[1];
-          item.data = inc;
-        }
-
-        var pointCount = Array.isArray(inc.breadcrumbs) ? inc.breadcrumbs.length : 0;
-        item.pointsEl.textContent = pointCount + (pointCount === 1 ? " point" : " points");
-        updateIdentity(item, inc);
-        item.marker.setPopupContent(
-          (isDrill ? "<strong>DRILL - NO ALERT</strong><br>" : "") +
-          "<strong>#" + inc.incident_id + "</strong> (" + (mode === "alarm" ? "ALARM" : "SILENT") + ")<br>" +
-          inc.user_label + "<br>" + (inc.address || "")
-        );
-      });
-
-      countEl.textContent = String(active.length);
-
-      if (active.length === 0) {
-        if (!listEl.querySelector(".empty")) {
-          listEl.appendChild(el("div", "empty", "No active incidents. This page checks for new alerts every 5 seconds."));
-        }
-      } else {
-        var empty = listEl.querySelector(".empty");
-        if (empty) empty.remove();
-      }
-
-      if (newIncident) {
-        var item = incidents.get(newIncident);
-        map.setView([item.lat, item.lng], 17, { animate: true });
-      } else if (firstLoad && active.length > 0) {
-        fitAllIncidents();
-      }
-      firstLoad = false;
-
-      // Re-sort cards so real alarm incidents appear first, then silent, then drills.
-      var ordered = active.slice().sort(function (a, b) {
-        if (Boolean(a.is_drill) !== Boolean(b.is_drill)) return a.is_drill ? 1 : -1;
-        if (a.mode !== b.mode) return a.mode === "alarm" ? -1 : 1;
-        return Date.parse(b.created_at) - Date.parse(a.created_at);
-      });
-      ordered.forEach(function (inc) {
-        var it = incidents.get(inc.incident_id);
-        if (it) listEl.appendChild(it.card);
-      });
-    }
-
-    function tickElapsed() {
-      var now = Date.now();
-      incidents.forEach(function (item) {
-        item.elapsedEl.textContent = formatElapsed(now - item.createdMs);
-      });
-    }
-    setInterval(tickElapsed, 1000);
-
-    function setOnline(ok, message) {
-      statusPill.textContent = ok ? "Live - checking every 5s" : "Offline - retrying";
-      statusPill.className = "pill " + (ok ? "live" : "offline");
-      if (message) statusPill.title = message;
-    }
-
-    function authFetch(path, options) {
-      var opts = options || {};
-      var headers = opts.headers || {};
-      if (authToken) headers["Authorization"] = "Bearer " + authToken;
-      opts.headers = headers;
-      opts.cache = "no-store";
-      return fetch(API_BASE + path, opts);
-    }
-
+    // ----------------------------------------------------------------- auth/lifecycle
     function showDashboard() {
       document.body.classList.remove("auth-locked");
       logoutBtn.hidden = false;
       initMap();
-      refreshMap();
+      invalidateMap();
     }
 
     function clearDashboard() {
@@ -575,9 +1247,16 @@
         item.card.remove();
       });
       incidents.clear();
-      knownIds.clear();
-      firstLoad = true;
+      actionIds.clear();
+      reviewingIds.clear();
+      selectedId = null;
+      firstLoadDone = false;
+      lastSuccessAt = 0;
+      onlineState = "connecting";
       countEl.textContent = "0";
+      statusPill.textContent = "Connecting...";
+      statusPill.className = "pill";
+      updatedPill.textContent = "Not updated yet";
       if (!listEl.querySelector(".empty")) {
         listEl.appendChild(el("div", "empty", "No active incidents. This page checks for new alerts every 5 seconds."));
       }
@@ -587,6 +1266,7 @@
       authToken = null;
       try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage blocked */ }
       clearDashboard();
+      closeConfirm();
       document.body.classList.add("auth-locked");
       logoutBtn.hidden = true;
       loginError.textContent = message || "";
@@ -595,7 +1275,6 @@
       loginBtn.textContent = "Sign in";
     }
 
-    var polling = false;
     function poll() {
       if (!authToken || polling) return;
       polling = true;
@@ -611,11 +1290,12 @@
           if (data === null) return;
           if (!Array.isArray(data)) throw new Error("Unexpected response");
           render(data);
+          lastSuccessAt = Date.now();
           setOnline(true, "");
           updatedPill.textContent = "Updated " + new Date().toLocaleTimeString();
         })
         .catch(function (err) {
-          // Keep the last known incidents on screen; just show that the backend is unreachable.
+          // Keep the last known incidents on screen; show a clear "Connection lost" state.
           setOnline(false, err && err.message ? err.message : "Network error");
         })
         .finally(function () {
@@ -670,9 +1350,123 @@
         });
     });
 
-    logoutBtn.addEventListener("click", function () {
-      showLogin("Signed out.");
+    function requestSignOut() {
+      openConfirm({
+        title: "Sign out?",
+        message: "This clears the responder session and removes incident data from this screen.",
+        confirmLabel: "Sign out",
+        onConfirm: function () { showLogin("Signed out."); }
+      });
+    }
+
+    logoutBtn.addEventListener("click", requestSignOut);
+
+    // Block Back from reopening the dashboard after log out.
+    window.addEventListener("popstate", function () {
+      if (!authToken) showLogin("Signed out.");
     });
+
+    // ---------------------------------------------------------------- confirm modal
+    function openConfirm(opts) {
+      confirmAction = opts.onConfirm || null;
+      confirmTitle.textContent = opts.title || "Confirm";
+      confirmMessage.textContent = opts.message || "";
+      confirmOk.textContent = opts.confirmLabel || "Confirm";
+      confirmBackdrop.hidden = false;
+      confirmCancel.focus();
+    }
+
+    function closeConfirm() {
+      confirmAction = null;
+      confirmBackdrop.hidden = true;
+    }
+
+    confirmCancel.addEventListener("click", closeConfirm);
+    confirmOk.addEventListener("click", function () {
+      var action = confirmAction;
+      closeConfirm();
+      if (action) action();
+    });
+    confirmBackdrop.addEventListener("click", function (ev) {
+      if (ev.target === confirmBackdrop) closeConfirm();
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && !confirmBackdrop.hidden) closeConfirm();
+    });
+
+    // ------------------------------------------------------------ narrow sheet drag
+    var dragState = null;
+
+    function isNarrow() {
+      return window.matchMedia && window.matchMedia("(max-width: 959px)").matches;
+    }
+
+    function sheetMaxOffset() {
+      return Math.max(0, sheetEl.offsetHeight - 92);
+    }
+
+    function updateCollapsedOffset() {
+      sheetEl.style.setProperty("--sheet-collapsed", sheetMaxOffset() + "px");
+    }
+
+    function setSheetCollapsed(collapsed) {
+      sheetEl.classList.toggle("collapsed", collapsed);
+      sheetHandle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    }
+
+    sheetHandle.addEventListener("click", function () {
+      if (!isNarrow()) return;
+      updateCollapsedOffset();
+      setSheetCollapsed(!sheetEl.classList.contains("collapsed"));
+    });
+
+    sheetHandle.addEventListener("pointerdown", function (ev) {
+      if (!isNarrow()) return;
+      updateCollapsedOffset();
+      var collapsed = sheetEl.classList.contains("collapsed");
+      dragState = {
+        startY: ev.clientY,
+        base: collapsed ? sheetMaxOffset() : 0,
+        current: collapsed ? sheetMaxOffset() : 0,
+        moved: false
+      };
+      sheetEl.classList.add("dragging");
+      try { sheetHandle.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    });
+
+    sheetHandle.addEventListener("pointermove", function (ev) {
+      if (!dragState) return;
+      var dy = ev.clientY - dragState.startY;
+      if (Math.abs(dy) > 4) dragState.moved = true;
+      var max = sheetMaxOffset();
+      var next = Math.max(0, Math.min(max, dragState.base + dy));
+      dragState.current = next;
+      sheetEl.style.transform = "translateY(" + next + "px)";
+    });
+
+    function endDrag() {
+      if (!dragState) return;
+      var max = sheetMaxOffset();
+      var shouldCollapse = dragState.current > max / 2;
+      var tapped = !dragState.moved;
+      dragState = null;
+      sheetEl.classList.remove("dragging");
+      sheetEl.style.transform = "";
+      if (tapped) {
+        setSheetCollapsed(!sheetEl.classList.contains("collapsed"));
+      } else {
+        setSheetCollapsed(shouldCollapse);
+      }
+    }
+    sheetHandle.addEventListener("pointerup", endDrag);
+    sheetHandle.addEventListener("pointercancel", endDrag);
+
+    // ----------------------------------------------------------------------- start
+    var savedPalette = "standard";
+    try { savedPalette = localStorage.getItem(PALETTE_KEY) || "standard"; } catch (e) { /* ignore */ }
+    setPalette(savedPalette);
+    paletteSelect.addEventListener("change", function () { setPalette(paletteSelect.value); });
+    if (isNarrow()) { setSheetCollapsed(false); updateCollapsedOffset(); }
 
     try {
       authToken = sessionStorage.getItem(TOKEN_KEY);

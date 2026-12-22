@@ -30,9 +30,20 @@ async function writeStored(key: string, value: string): Promise<void> {
   await SecureStore.setItemAsync(key, value);
 }
 
+async function removeStored(key: string): Promise<void> {
+  if (IS_WEB) {
+    if (!globalThis.localStorage) return;
+    globalThis.localStorage.removeItem(key);
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+}
+
 const SETTINGS_KEY = "bullying_sos_settings_v1";
 const DEVICE_ID_KEY = "bullying_sos_device_id_v1";
 const APPEARANCE_KEY = "bullying_sos_appearance_v1";
+const STUDENT_TOKEN_KEY = "bullying_sos_student_token_v1";
+const CHAT_WARNING_KEY = "bullying_sos_chat_warning_seen_v1";
 
 export const PIN_PATTERN = /^\d{4,8}$/;
 export const EMPTY_SETTINGS: UserSettings = {
@@ -86,6 +97,61 @@ export async function loadSettings(): Promise<UserSettings | null> {
 /** Save settings to SecureStore. Throws when the device storage is unavailable. */
 export async function saveSettings(settings: UserSettings): Promise<void> {
   await writeStored(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+/** Remove the student's profile and PIN from this phone (log out). */
+export async function clearSettings(): Promise<void> {
+  try {
+    await removeStored(SETTINGS_KEY);
+  } catch {
+    // Storage unavailable: nothing to clear.
+  }
+}
+
+/** Save the short-lived student session token from student login. */
+export async function saveStudentToken(token: string): Promise<void> {
+  try {
+    await writeStored(STUDENT_TOKEN_KEY, token);
+  } catch {
+    // The app still works without the token on this phone.
+  }
+}
+
+/** Read the saved student session token, if any. */
+export async function loadStudentToken(): Promise<string | null> {
+  try {
+    return await readStored(STUDENT_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Remove the saved student session token. */
+export async function clearStudentToken(): Promise<void> {
+  try {
+    await removeStored(STUDENT_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** True after the student has seen the full SOS Buddy warning once. */
+export async function loadChatWarningSeen(): Promise<boolean> {
+  try {
+    const raw = await readStored(CHAT_WARNING_KEY);
+    return raw === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remember that the full SOS Buddy warning was shown once. */
+export async function markChatWarningSeen(): Promise<void> {
+  try {
+    await writeStored(CHAT_WARNING_KEY, "1");
+  } catch {
+    // ignore
+  }
 }
 
 const THEME_MODES: ThemeMode[] = ["system", "light", "dark"];

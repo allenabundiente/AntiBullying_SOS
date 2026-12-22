@@ -9,11 +9,13 @@ const CURRENT_POSITION_TIMEOUT_MS = 12000;
 /** Ask for foreground location permission. Returns true when granted. */
 export async function ensureForegroundPermission(): Promise<boolean> {
   try {
-    const current = await Location.getForegroundPermissionsAsync();
+    // Never let a stalled browser or system prompt freeze the SOS start.
+    const current = await withTimeout(Location.getForegroundPermissionsAsync(), 5000);
+    if (!current) return false;
     if (current.status === "granted") return true;
     if (!current.canAskAgain) return false;
-    const requested = await Location.requestForegroundPermissionsAsync();
-    return requested.status === "granted";
+    const requested = await withTimeout(Location.requestForegroundPermissionsAsync(), 10000);
+    return requested?.status === "granted";
   } catch {
     return false;
   }

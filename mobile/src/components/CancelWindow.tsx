@@ -1,4 +1,4 @@
-// Short countdown before an SOS starts, so a wrong tap can be cancelled
+// Short countdown before an SOS starts, so a wrong press can be cancelled
 // before the siren or the responder alert begins.
 
 import { StyleSheet, Text, View } from "react-native";
@@ -7,6 +7,7 @@ import { useThemedStyles } from "../ThemeContext";
 import { radius, spacing, type Theme } from "../theme";
 import type { SosMode } from "../types";
 import { BigButton } from "./BigButton";
+import { GlassCard, Screen } from "./Glass";
 
 interface CancelWindowProps {
   mode: SosMode;
@@ -20,42 +21,53 @@ export function CancelWindow({ mode, isDrill, secondsLeft, onCancel }: CancelWin
   const name = mode === "alarm" ? "Loud Alarm + SOS" : "Silent SOS";
   const title = isDrill ? `Test drill: ${name}` : name;
   return (
-    <View style={styles.wrap} accessibilityLiveRegion="assertive">
-      <Text style={styles.eyebrow}>{isDrill ? "TEST DRILL" : "STARTING SOON"}</Text>
-      <Text style={styles.count}>{secondsLeft}</Text>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.timerText}>
-        Starting in {secondsLeft} {secondsLeft === 1 ? "second" : "seconds"}...
-      </Text>
-      <Text style={styles.help}>
-        {mode === "alarm" && !isDrill
-          ? "The loud siren starts when the countdown reaches zero. "
-          : ""}
-        Tap Cancel now if you pressed the wrong button.
-      </Text>
-      {isDrill ? (
-        <Text style={styles.drillNote}>
-          Practice run. No Telegram or ntfy alert will be sent to responders.
-        </Text>
-      ) : null}
-      <BigButton
-        label="Cancel"
-        accessibilityLabel="Cancel and do not start the SOS"
-        accessibilityHint="Stops the countdown and returns to the home screen"
-        variant="outline"
-        onPress={onCancel}
-        style={styles.cancel}
-      />
-    </View>
+    <Screen scroll={false} contentStyle={styles.screen}>
+      <View style={styles.wrap} accessibilityLiveRegion="assertive">
+        <GlassCard strong style={styles.card}>
+          <Text style={styles.eyebrow}>{isDrill ? "TEST DRILL" : "STARTING SOON"}</Text>
+          <Text style={styles.count}>{secondsLeft}</Text>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.timerText}>
+            Starting in {secondsLeft} {secondsLeft === 1 ? "second" : "seconds"}...
+          </Text>
+          <Text style={styles.help}>
+            {mode === "alarm" && !isDrill
+              ? "The loud siren starts when the countdown reaches zero. "
+              : ""}
+            Tap Cancel now if you pressed the wrong button.
+          </Text>
+          {isDrill ? (
+            <Text style={styles.drillNote}>
+              Practice run. No Telegram or ntfy alert will be sent to responders.
+            </Text>
+          ) : null}
+          <BigButton
+            label="Cancel"
+            accessibilityLabel="Cancel and do not start the SOS"
+            accessibilityHint="Stops the countdown and returns to the home screen"
+            variant="outline"
+            onPress={onCancel}
+            style={styles.cancel}
+          />
+        </GlassCard>
+      </View>
+    </Screen>
   );
 }
 
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
+    screen: {
+      justifyContent: "center",
+      paddingBottom: spacing.xxl,
+    },
     wrap: {
-      flex: 1,
       alignItems: "center",
       justifyContent: "center",
+    },
+    card: {
+      width: "100%",
+      alignItems: "center",
       padding: spacing.xl,
     },
     eyebrow: {

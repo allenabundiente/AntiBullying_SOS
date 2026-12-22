@@ -44,8 +44,19 @@ export interface Incident {
   lng: number;
   created_at: string;
   resolved_at: string | null;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
   breadcrumbs: Breadcrumb[];
   identity?: IdentityInfo;
+}
+
+export interface IncidentStatusResponse {
+  incident_id: string;
+  status: IncidentStatus;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+  points_recorded: number;
+  last_location_at: string | null;
 }
 
 export type IdentityStatus = "none" | "pending" | "verified" | "rejected";

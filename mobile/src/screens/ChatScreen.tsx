@@ -1,10 +1,14 @@
-// Student safety chat: asks the server-side SOS Buddy chatbot (optional Gemini
-// free tier, or the built-in guide) and can show nearby police stations.
+// Student safety chat (SOS Buddy): chat bubbles, quick chips, typing
+// indicator, retry on failure, and a pinned input with "Call for help".
 
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Alert,
+  Animated,
+  Easing,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,10 +19,14 @@ import {
 
 import { ApiError, askChat } from "../api";
 import { BigButton } from "../components/BigButton";
+import { GlassCard, Screen } from "../components/Glass";
 import { PageHeader } from "../components/PageHeader";
+import { useKeyboardVisible } from "../hooks/useKeyboardVisible";
+import { useReducedMotion } from "../hooks/useReducedMotion";
 import { getQuickPoint } from "../location";
+import { loadChatWarningSeen, markChatWarningSeen } from "../storage";
 import { useTheme, useThemedStyles } from "../ThemeContext";
-import { radius, spacing, type Theme } from "../theme";
+import { motion, radius, spacing, type Theme } from "../theme";
 import type { NearbyPlace, UserSettings } from "../types";
 
 interface ChatScreenProps {
@@ -46,17 +54,75 @@ function formatDistance(meters: number): string {
   return meters < 1000 ? `${meters} m away` : `${(meters / 1000).toFixed(1)} km away`;
 }
 
+function TypingDots({ reducedMotion }: { reducedMotion: boolean }) {
+  const styles = useThemedStyles(createStyles);
+  const [dots] = useState(() => [0, 1, 2].map(() => new Animated.Value(0.35)));
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    const loops = dots.map((value, index) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(index * 140),
+          Animated.timing(value, {
+            toValue: 1,
+            duration: motion(reducedMotion, 320),
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(value, {
+            toValue: 0.35,
+            duration: motion(reducedMotion, 320),
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ])
+      )
+    );
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop) => loop.stop());
+  }, [dots, reducedMotion]);
+
+  return (
+    <View style={styles.typingRow} accessibilityLabel="SOS Buddy is typing">
+      {dots.map((value, index) => (
+        <Animated.View key={index} style={[styles.typingDot, { opacity: value }]} />
+      ))}
+    </View>
+  );
+}
+
 export function ChatScreen({ settings, onClose, onOpenContacts }: ChatScreenProps) {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotion();
+  const keyboardVisible = useKeyboardVisible();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedQuestion, setFailedQuestion] = useState<string | null>(null);
+  const [warningSeen, setWarningSeen] = useState<boolean | null>(null);
   const nextId = useRef(1);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const send = async (raw?: string): Promise<void> => {
+  useEffect(() => {
+    let cancelled = false;
+    loadChatWarningSeen().then((seen) => {
+      if (cancelled) return;
+      setWarningSeen(seen);
+      if (!seen) void markChatWarningSeen();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const scrollToEnd = (): void => {
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: !reducedMotion }));
+  };
+
+  const send = async (raw?: string, appendUser = true): Promise<void> => {
     const text = (raw ?? input).trim();
     if (!text || sending) return;
     if (text.length > 500) {
@@ -64,10 +130,14 @@ export function ChatScreen({ settings, onClose, onOpenContacts }: ChatScreenProp
       return;
     }
     setError(null);
-    setInput("");
+    setFailedQuestion(null);
+    if (appendUser) {
+      setInput("");
+      const userMessage: ChatMessage = { id: nextId.current++, role: "user", text };
+      setMessages((previous) => [...previous.slice(-19), userMessage]);
+    }
     setSending(true);
-    const userMessage: ChatMessage = { id: nextId.current++, role: "user", text };
-    setMessages((previous) => [...previous.slice(-11), userMessage]);
+    scrollToEnd();
 
     try {
       // Best-effort location so "near me" questions can list nearby stations.
@@ -90,19 +160,12 @@ export function ChatScreen({ settings, onClose, onOpenContacts }: ChatScreenProp
     } catch (caught) {
       const message =
         caught instanceof ApiError
-          ? caught.message
+          ? caught.isNetworkError
+            ? "Connection lost. Check your internet and try again."
+            : caught.message
           : "Could not reach the help chat. Check your connection.";
       setError(message);
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: nextId.current++,
-          role: "assistant",
-          text: "I cannot answer right now. If this is an emergency, call 911 or use the Call/SMS buttons below.",
-          mode: "guide",
-          emergency: true,
-        },
-      ]);
+      setFailedQuestion(text);
     } finally {
       setSending(false);
     }
@@ -116,36 +179,156 @@ export function ChatScreen({ settings, onClose, onOpenContacts }: ChatScreenProp
     }
   };
 
+  const showFullWarning = warningSeen !== true;
+
   return (
-    <ScrollView
-      ref={scrollRef}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
-    >
-      <PageHeader
-        title="Ask for help"
-        subtitle="SOS Buddy - school safety helper"
-        onBack={onClose}
-        backLabel="Home"
-      />
+    <Screen scroll={false} contentStyle={styles.screenContent}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : Platform.OS === "android" ? "height" : undefined}
+      >
+        <View style={styles.headerWrap}>
+          <PageHeader
+            title="SOS Buddy"
+            subtitle="School safety helper. Not an emergency service."
+            onBack={onClose}
+            backLabel="Home"
+          />
+        </View>
 
-      <View style={styles.noticeCard}>
-        <Text style={styles.noticeTitle}>Not an emergency service</Text>
-        <Text style={styles.noticeText}>
-          If you are in danger now, call 911 or use the SOS buttons on the home screen. This chat can
-          be wrong. It gives general guidance only, not medical or legal advice.
-        </Text>
-        <Text style={styles.privacyText}>
-          Do not type your full name, ID number, school, or private details. AI chat may be read by the
-          chat provider. Messages are not saved in the app database.
-        </Text>
-      </View>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.flex}
+          contentContainerStyle={styles.messages}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          onContentSizeChange={scrollToEnd}
+        >
+          {warningSeen === null ? null : showFullWarning ? (
+            <GlassCard strong style={styles.noticeCard}>
+              <Text style={styles.noticeTitle}>Not an emergency service</Text>
+              <Text style={styles.noticeText}>
+                If you are in danger now, call 911 or use the SOS buttons on the home screen. This chat
+                can be wrong. It gives general guidance only, not medical or legal advice.
+              </Text>
+              <Text style={styles.privacyText}>
+                Do not type your full name, ID number, school, or private details. AI chat may be read by
+                the chat provider. Messages are not saved in the app database.
+              </Text>
+            </GlassCard>
+          ) : (
+            <GlassCard strong style={styles.shortNotice} padded={false}>
+              <Text style={styles.shortNoticeText}>
+                Not an emergency service. For danger now, call 911. Guidance only; do not type private
+                details.
+              </Text>
+            </GlassCard>
+          )}
 
-      {messages.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Try a question</Text>
-          <View style={styles.chips}>
+          {messages.length === 0 && !sending ? (
+            <GlassCard strong style={styles.emptyCard}>
+              <Text style={styles.sectionTitle}>Ask a question</Text>
+              <Text style={styles.help}>
+                Tap a quick question below, or type your own. You can ask about being bullied, being
+                followed, feeling unsafe, or finding a nearby police station.
+              </Text>
+            </GlassCard>
+          ) : null}
+
+          {messages.map((message) => (
+            <View
+              key={message.id}
+              style={[
+                styles.bubble,
+                message.role === "user" ? styles.userBubble : styles.assistantBubble,
+                message.emergency ? styles.emergencyBubble : null,
+              ]}
+              accessibilityLiveRegion={message.role === "assistant" ? "polite" : "none"}
+            >
+              {message.role === "assistant" ? (
+                <Text style={[styles.sender, message.emergency ? styles.emergencyText : null]}>
+                  {message.emergency
+                    ? "URGENT - SOS BUDDY"
+                    : message.mode === "gemini"
+                      ? "SOS BUDDY - AI ANSWER"
+                      : "SOS BUDDY - SAFETY GUIDE"}
+                </Text>
+              ) : null}
+              <Text style={[styles.bubbleText, message.role === "user" ? styles.userText : null]}>
+                {message.text}
+              </Text>
+
+              {message.nearby && message.nearby.length > 0 ? (
+                <View style={styles.places}>
+                  <Text style={styles.placesTitle}>Nearby help (OpenStreetMap)</Text>
+                  {message.nearby.map((place, index) => (
+                    <Pressable
+                      key={`${place.name}-${index}`}
+                      onPress={() => {
+                        void openPlace(place);
+                      }}
+                      accessibilityRole="link"
+                      accessibilityLabel={`Open ${place.name} in OpenStreetMap, ${formatDistance(place.distance_m)}`}
+                      style={({ pressed }) => [styles.placeCard, pressed ? styles.pressed : null]}
+                    >
+                      <Text style={styles.placeName}>{place.name}</Text>
+                      <Text style={styles.placeMeta}>
+                        {formatDistance(place.distance_m)}
+                        {place.address ? ` - ${place.address}` : ""}
+                      </Text>
+                      <Text style={styles.placeLink}>Open in OSM</Text>
+                    </Pressable>
+                  ))}
+                  <Text style={styles.placeNote}>
+                    Map data can be incomplete or old. If you are in danger, call 911.
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ))}
+
+          {sending ? (
+            <View style={[styles.bubble, styles.assistantBubble]} accessibilityLiveRegion="polite">
+              <Text style={styles.sender}>SOS BUDDY</Text>
+              <View style={styles.typingWrap}>
+                <Text style={styles.typingText}>Typing</Text>
+                <TypingDots reducedMotion={reducedMotion} />
+              </View>
+            </View>
+          ) : null}
+
+          {error || failedQuestion ? (
+            <GlassCard strong style={styles.errorCard}>
+              <Text style={styles.errorText} accessibilityLiveRegion="assertive">
+                {error ?? "Could not reach the help chat."}
+              </Text>
+              <Text style={styles.errorHelp}>
+                If this is an emergency, call 911 or use the Call for help button below.
+              </Text>
+              {failedQuestion && !sending ? (
+                <BigButton
+                  compact
+                  variant="outline"
+                  label="Retry"
+                  accessibilityLabel="Retry the last question"
+                  onPress={() => {
+                    void send(failedQuestion, false);
+                  }}
+                  style={styles.retryButton}
+                />
+              ) : null}
+            </GlassCard>
+          ) : null}
+        </ScrollView>
+
+        <View style={[styles.composer, { paddingBottom: keyboardVisible ? spacing.sm : 76 }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.chips}
+            accessibilityLabel="Quick questions"
+          >
             {SUGGESTED_QUESTIONS.map((question) => (
               <Pressable
                 key={question}
@@ -155,144 +338,93 @@ export function ChatScreen({ settings, onClose, onOpenContacts }: ChatScreenProp
                 disabled={sending}
                 accessibilityRole="button"
                 accessibilityLabel={`Ask: ${question}`}
-                style={({ pressed }) => [styles.chip, pressed ? styles.pressed : null]}
+                style={({ pressed }) => [styles.chip, pressed ? styles.pressed : null, sending ? styles.disabled : null]}
               >
                 <Text style={styles.chipText}>{question}</Text>
               </Pressable>
             ))}
+          </ScrollView>
+
+          <View style={styles.inputRow}>
+            <TextInput
+              value={input}
+              onChangeText={(text) => {
+                setInput(text);
+                if (error) setError(null);
+              }}
+              placeholder="Type your question..."
+              placeholderTextColor={theme.colors.faint}
+              maxLength={500}
+              multiline
+              editable={!sending}
+              accessibilityLabel="Type your safety question"
+              style={styles.input}
+            />
+            <BigButton
+              compact
+              label={sending ? "..." : "Send"}
+              accessibilityLabel="Send your question to SOS Buddy"
+              onPress={() => {
+                void send();
+              }}
+              disabled={sending || input.trim().length === 0}
+              style={styles.sendButton}
+            />
           </View>
-          <Text style={styles.help}>
-            You can also ask about being followed, feeling unsafe, or finding a nearby police station.
-          </Text>
+
+          <BigButton
+            compact
+            variant="outline"
+            label="Call for help"
+            sublabel="Hotlines and saved contacts"
+            accessibilityLabel="Open Call and Text shortcuts"
+            onPress={onOpenContacts}
+            style={styles.callButton}
+          />
         </View>
-      ) : null}
-
-      {messages.map((message) => (
-        <View
-          key={message.id}
-          style={[
-            styles.bubble,
-            message.role === "user" ? styles.userBubble : styles.assistantBubble,
-            message.emergency ? styles.emergencyBubble : null,
-          ]}
-          accessibilityLiveRegion={message.role === "assistant" ? "polite" : "none"}
-        >
-          {message.role === "assistant" ? (
-            <Text style={[styles.sender, message.emergency ? styles.emergencyText : null]}>
-              {message.emergency
-                ? "URGENT - SOS BUDDY"
-                : message.mode === "gemini"
-                  ? "SOS BUDDY - AI ANSWER"
-                  : "SOS BUDDY - SAFETY GUIDE"}
-            </Text>
-          ) : null}
-          <Text style={[styles.bubbleText, message.role === "user" ? styles.userText : null]}>
-            {message.text}
-          </Text>
-
-          {message.nearby && message.nearby.length > 0 ? (
-            <View style={styles.places}>
-              <Text style={styles.placesTitle}>Nearby help (OpenStreetMap)</Text>
-              {message.nearby.map((place, index) => (
-                <Pressable
-                  key={`${place.name}-${index}`}
-                  onPress={() => {
-                    void openPlace(place);
-                  }}
-                  accessibilityRole="link"
-                  accessibilityLabel={`Open ${place.name} in OpenStreetMap, ${formatDistance(place.distance_m)}`}
-                  style={({ pressed }) => [styles.placeCard, pressed ? styles.pressed : null]}
-                >
-                  <Text style={styles.placeName}>{place.name}</Text>
-                  <Text style={styles.placeMeta}>
-                    {formatDistance(place.distance_m)}
-                    {place.address ? ` - ${place.address}` : ""}
-                  </Text>
-                  <Text style={styles.placeLink}>Open in OSM</Text>
-                </Pressable>
-              ))}
-              <Text style={styles.placeNote}>
-                Map data can be incomplete or old. If you are in danger, call 911.
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      ))}
-
-      {sending ? <Text style={styles.sending}>SOS Buddy is thinking...</Text> : null}
-      {error ? (
-        <Text style={styles.error} accessibilityLiveRegion="assertive">
-          {error}
-        </Text>
-      ) : null}
-
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Your question</Text>
-        <TextInput
-          value={input}
-          onChangeText={(text) => {
-            setInput(text);
-            if (error) setError(null);
-          }}
-          placeholder="e.g. I feel unsafe walking home. What should I do?"
-          placeholderTextColor={theme.colors.faint}
-          maxLength={500}
-          multiline
-          editable={!sending}
-          accessibilityLabel="Type your safety question"
-          style={styles.input}
-        />
-        <BigButton
-          compact
-          label={sending ? "Sending..." : "Send question"}
-          accessibilityLabel="Send your question to SOS Buddy"
-          onPress={() => {
-            void send();
-          }}
-          disabled={sending || input.trim().length === 0}
-          style={styles.sendButton}
-        />
-      </View>
-
-      <Text style={styles.disclaimer}>
-        Non-Emergency Demo Software. SOS Buddy gives general guidance only. For danger now, call 911
-        or use the buttons below.
-      </Text>
-
-      <BigButton
-        compact
-        variant="outline"
-        label="Call or text for help"
-        sublabel="Opens hotline and saved contact buttons"
-        accessibilityLabel="Open Call and Text shortcuts"
-        onPress={onOpenContacts}
-        disabled={sending}
-      />
-    </ScrollView>
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
-    content: {
-      padding: spacing.lg,
-      paddingBottom: spacing.xl * 2,
+    flex: {
+      flex: 1,
+    },
+    screenContent: {
+      paddingHorizontal: 0,
+      paddingTop: 0,
+      paddingBottom: 0,
+    },
+    headerWrap: {
+      width: "100%",
+      maxWidth: 720,
+      alignSelf: "center",
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+    },
+    messages: {
+      width: "100%",
+      maxWidth: 720,
+      alignSelf: "center",
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.md,
     },
     pressed: {
       opacity: 0.75,
     },
+    disabled: {
+      opacity: 0.5,
+    },
     noticeCard: {
-      backgroundColor: theme.colors.warningBg,
-      borderWidth: 1,
-      borderColor: theme.colors.warningBorder,
-      borderRadius: radius.md,
-      padding: spacing.md,
       marginBottom: spacing.md,
     },
     noticeTitle: {
       fontWeight: "800",
       color: theme.colors.warningText,
       marginBottom: 2,
+      fontSize: theme.font(14),
     },
     noticeText: {
       fontSize: theme.font(13),
@@ -305,63 +437,52 @@ const createStyles = (theme: Theme) =>
       lineHeight: theme.font(17),
       marginTop: spacing.xs,
     },
-    card: {
-      backgroundColor: theme.colors.card,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.lg,
+    shortNotice: {
+      marginBottom: spacing.md,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+    },
+    shortNoticeText: {
+      fontSize: theme.font(12),
+      fontWeight: "700",
+      color: theme.colors.warningText,
+      lineHeight: theme.font(16),
+    },
+    emptyCard: {
       marginBottom: spacing.md,
     },
     sectionTitle: {
       fontSize: theme.font(16),
       fontWeight: "800",
       color: theme.colors.text,
-      marginBottom: spacing.sm,
-    },
-    chips: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: spacing.sm,
-    },
-    chip: {
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: radius.pill,
-      borderWidth: 1.5,
-      borderColor: theme.colors.silent,
-      backgroundColor: theme.colors.warningBg,
-    },
-    chipText: {
-      fontSize: theme.font(14),
-      fontWeight: "700",
-      color: theme.colors.warningText,
+      marginBottom: spacing.xs,
     },
     help: {
       fontSize: theme.font(13),
       color: theme.colors.muted,
       lineHeight: theme.font(18),
-      marginTop: spacing.md,
     },
     bubble: {
-      borderRadius: radius.md,
+      borderRadius: radius.lg,
       padding: spacing.md,
-      marginBottom: spacing.md,
-      maxWidth: "100%",
+      marginBottom: spacing.sm,
+      maxWidth: "88%",
     },
     userBubble: {
       backgroundColor: theme.colors.neutral,
       alignSelf: "flex-end",
+      borderBottomRightRadius: 6,
     },
     assistantBubble: {
-      backgroundColor: theme.colors.card,
+      backgroundColor: theme.colors.glassStrong,
       borderWidth: 1,
-      borderColor: theme.colors.border,
-      alignSelf: "stretch",
+      borderColor: theme.colors.glassBorder,
+      alignSelf: "flex-start",
+      borderBottomLeftRadius: 6,
     },
     emergencyBubble: {
-      backgroundColor: theme.colors.errorBg,
       borderColor: theme.colors.errorBorder,
+      backgroundColor: theme.colors.errorBg,
     },
     sender: {
       fontSize: theme.font(11),
@@ -381,6 +502,28 @@ const createStyles = (theme: Theme) =>
     userText: {
       color: theme.colors.onAccent,
     },
+    typingWrap: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    typingText: {
+      fontSize: theme.font(14),
+      color: theme.colors.muted,
+      fontWeight: "600",
+    },
+    typingRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      height: 18,
+    },
+    typingDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.colors.muted,
+    },
     places: {
       marginTop: spacing.md,
       gap: spacing.sm,
@@ -394,10 +537,10 @@ const createStyles = (theme: Theme) =>
     },
     placeCard: {
       borderWidth: 1,
-      borderColor: theme.colors.border,
+      borderColor: theme.colors.glassBorder,
       borderRadius: radius.sm,
       padding: spacing.md,
-      backgroundColor: theme.colors.background,
+      backgroundColor: theme.colors.inputBg,
     },
     placeName: {
       fontSize: theme.font(15),
@@ -421,38 +564,76 @@ const createStyles = (theme: Theme) =>
       color: theme.colors.faint,
       lineHeight: theme.font(17),
     },
-    sending: {
-      fontSize: theme.font(14),
-      color: theme.colors.muted,
-      fontStyle: "italic",
+    errorCard: {
       marginBottom: spacing.sm,
+      borderColor: theme.colors.errorBorder,
     },
-    error: {
+    errorText: {
       fontSize: theme.font(14),
       fontWeight: "700",
       color: theme.colors.errorText,
-      marginBottom: spacing.sm,
+    },
+    errorHelp: {
+      fontSize: theme.font(12),
+      color: theme.colors.errorText,
+      marginTop: spacing.xs,
+      lineHeight: theme.font(17),
+    },
+    retryButton: {
+      marginTop: spacing.sm,
+      alignSelf: "flex-start",
+    },
+    composer: {
+      width: "100%",
+      maxWidth: 720,
+      alignSelf: "center",
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.hairline,
+      backgroundColor: theme.colors.glass,
+      gap: spacing.sm,
+    },
+    chips: {
+      gap: spacing.sm,
+      paddingBottom: 2,
+    },
+    chip: {
+      paddingHorizontal: spacing.md,
+      minHeight: 40,
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
+      backgroundColor: theme.colors.glassStrong,
+    },
+    chipText: {
+      fontSize: theme.font(13),
+      fontWeight: "700",
+      color: theme.colors.text,
+    },
+    inputRow: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: spacing.sm,
     },
     input: {
-      borderWidth: 1.5,
-      borderColor: theme.colors.border,
-      borderRadius: radius.md,
-      backgroundColor: theme.colors.card,
+      flex: 1,
+      borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
+      borderRadius: radius.lg,
+      backgroundColor: theme.colors.inputBg,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
-      fontSize: theme.font(16),
+      paddingVertical: spacing.sm,
+      fontSize: theme.font(15),
       color: theme.colors.text,
-      minHeight: 76,
-      textAlignVertical: "top",
+      minHeight: 48,
+      maxHeight: 110,
     },
     sendButton: {
-      marginTop: spacing.md,
+      minWidth: 72,
     },
-    disclaimer: {
-      fontSize: theme.font(12),
-      color: theme.colors.faint,
-      textAlign: "center",
-      lineHeight: theme.font(17),
-      marginBottom: spacing.sm,
+    callButton: {
+      marginTop: 0,
     },
   });

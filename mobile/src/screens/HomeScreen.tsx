@@ -1,11 +1,25 @@
-// Home screen: SOS buttons first, then shortcuts to other pages.
+// Home screen: short greeting, test drill chip, and a two-page SOS pager.
+// Page 1 holds the circular Loud Alarm SOS button. Swipe to page 2 for the
+// calm Silent SOS button. Both need a 1.5 second press-and-hold.
 
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 
 import { IS_API_URL_CONFIGURED } from "../api";
-import { BigButton } from "../components/BigButton";
-import { ShortcutButton } from "../components/ShortcutButton";
+import { GlassCard, Screen } from "../components/Glass";
+import { PressHoldButton } from "../components/PressHoldButton";
+import { useReducedMotion } from "../hooks/useReducedMotion";
+import { useKeyboardVisible } from "../hooks/useKeyboardVisible";
 import { useThemedStyles } from "../ThemeContext";
 import { radius, spacing, type Theme } from "../theme";
 import type { SosMode, UserSettings } from "../types";
@@ -15,46 +29,97 @@ interface HomeScreenProps {
   notice: string | null;
   starting: boolean;
   onStart: (mode: SosMode, isDrill: boolean) => void;
-  onOpenSettings: () => void;
-  onOpenChat: () => void;
-  onOpenContacts: () => void;
   onDismissNotice: () => void;
 }
 
-export function HomeScreen({
-  settings,
-  notice,
-  starting,
-  onStart,
-  onOpenSettings,
-  onOpenChat,
-  onOpenContacts,
-  onDismissNotice,
-}: HomeScreenProps) {
+export function HomeScreen({ settings, notice, starting, onStart, onDismissNotice }: HomeScreenProps) {
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotion();
+  const keyboardVisible = useKeyboardVisible();
+  const { width: windowWidth } = useWindowDimensions();
   const [drillMode, setDrillMode] = useState(false);
+  const [page, setPage] = useState(0);
+  const [pagerWidth, setPagerWidth] = useState(0);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  const buttonSize = Math.max(180, Math.min(248, Math.min(windowWidth, 720) - 110));
+
+  const onPagerLayout = (event: LayoutChangeEvent): void => {
+    const next = Math.round(event.nativeEvent.layout.width);
+    if (next > 0 && next !== pagerWidth) setPagerWidth(next);
+  };
+
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    if (pagerWidth <= 0) return;
+    const next = Math.round(event.nativeEvent.contentOffset.x / pagerWidth);
+    const clamped = Math.max(0, Math.min(1, next));
+    if (clamped !== page) setPage(clamped);
+  };
+
+  const goToPage = (index: number): void => {
+    setPage(index);
+    if (pagerWidth > 0) {
+      scrollRef.current?.scrollTo({ x: index * pagerWidth, animated: !reducedMotion });
+    }
+  };
+
+  const handleComplete = (mode: SosMode): void => {
+    if (starting) return;
+    onStart(mode, drillMode);
+  };
+
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <Screen scroll={false} contentStyle={styles.content}>
       <View style={styles.header}>
         <Text style={styles.title} accessibilityRole="header">
           Anti-Bullying SOS
         </Text>
-        <Text style={styles.subtitle}>Hi, {settings.label}. For danger now, press an SOS button.</Text>
+        <Text style={styles.greeting} numberOfLines={2}>
+          Hi, {settings.label}
+        </Text>
       </View>
 
+      <Pressable
+        onPress={() => setDrillMode((value) => !value)}
+        disabled={starting}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: drillMode, disabled: starting }}
+        accessibilityLabel="Test drill mode. No responder alert is sent."
+        accessibilityHint="Practice run only. Responders and Telegram or ntfy are not notified."
+        hitSlop={6}
+        style={({ pressed }) => [
+          styles.drillChip,
+          drillMode ? styles.drillChipOn : null,
+          pressed ? styles.pressed : null,
+          starting ? styles.disabled : null,
+        ]}
+      >
+        <View style={[styles.drillDot, drillMode ? styles.drillDotOn : null]} />
+        <Text style={[styles.drillChipText, drillMode ? styles.drillChipTextOn : null]}>
+          {drillMode ? "DRILL ON" : "Test drill"}
+        </Text>
+      </Pressable>
+      {drillMode ? (
+        <Text style={styles.drillWarning} accessibilityLiveRegion="polite">
+          Practice run. No responder alert is sent.
+        </Text>
+      ) : null}
+
       {!IS_API_URL_CONFIGURED ? (
-        <View style={[styles.card, styles.warningCard]}>
-          <Text style={styles.warningTitle}>Server address is not set</Text>
-          <Text style={styles.warningText}>
+        <GlassCard strong style={styles.noticeCard}>
+          <Text style={styles.noticeTitle}>Server address is not set</Text>
+          <Text style={styles.noticeText}>
             Set EXPO_PUBLIC_API_URL in mobile/.env to your computer’s LAN address (for example
             http://192.168.1.20:8000), then restart Expo. Call and SMS buttons still work.
           </Text>
-        </View>
+        </GlassCard>
       ) : null}
 
       {notice ? (
-        <View style={[styles.card, styles.errorCard]} accessibilityLiveRegion="polite">
-          <Text style={styles.errorText}>{notice}</Text>
+        <GlassCard strong style={[styles.noticeCard, styles.errorCard]} accessibilityLabel="SOS notice">
+          <Text style={styles.errorText} accessibilityLiveRegion="polite">
+            {notice}
+          </Text>
           <Pressable
             onPress={onDismissNotice}
             accessibilityRole="button"
@@ -64,144 +129,180 @@ export function HomeScreen({
           >
             <Text style={styles.dismissText}>Dismiss</Text>
           </Pressable>
-        </View>
+        </GlassCard>
       ) : null}
 
-      <BigButton
-        variant={drillMode ? "outline" : "silent"}
-        label={drillMode ? "Test Silent Drill" : "Silent SOS"}
-        sublabel={
-          drillMode
-            ? "Practice run. No alert is sent to responders."
-            : "Sends your live location quietly. No sound, no flashing."
-        }
-        accessibilityLabel={
-          drillMode
-            ? "Start Test Silent Drill. Practice run, no responder alert."
-            : "Start Silent SOS. Sends your live location quietly."
-        }
-        onPress={() => onStart("silent", drillMode)}
-        disabled={starting}
-        style={styles.sosButton}
-      />
-
-      <BigButton
-        variant="alarm"
-        label={drillMode ? "Test Loud Alarm Drill" : "Loud Alarm + SOS"}
-        sublabel={
-          drillMode
-            ? "Practice siren only. NO alert is sent to responders."
-            : "Plays a loud siren, vibrates hard, and sends your live location."
-        }
-        accessibilityLabel={
-          drillMode
-            ? "Start Test Loud Alarm Drill. Practice siren, no responder alert."
-            : "Start Loud Alarm and SOS. Plays a loud siren and sends your live location."
-        }
-        onPress={() => onStart("alarm", drillMode)}
-        disabled={starting}
-        style={styles.sosButton}
-      />
-
-      <View style={[styles.card, styles.drillCard]}>
-        <Pressable
-          onPress={() => setDrillMode(!drillMode)}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: drillMode, disabled: starting }}
-          accessibilityLabel="Test drill mode. No responder alert is sent."
-          hitSlop={8}
-          style={styles.drillToggleRow}
-          disabled={starting}
-        >
-          <View style={[styles.checkbox, drillMode ? styles.checkboxOn : null]}>
-            {drillMode ? <Text style={styles.checkmark}>✓</Text> : null}
-          </View>
-          <Text style={styles.drillToggleText}>Test drill mode (no responder alert)</Text>
-        </Pressable>
-        {drillMode ? (
-          <Text style={styles.drillWarning} accessibilityLiveRegion="polite">
-            TEST DRILL MODE ON. No Telegram or ntfy alert will be sent. Use this only for practice.
-          </Text>
+      <View style={styles.pagerWrap} onLayout={onPagerLayout}>
+        {pagerWidth > 0 ? (
+          <ScrollView
+            ref={scrollRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onScroll={onScroll}
+            scrollEventThrottle={32}
+            keyboardShouldPersistTaps="handled"
+            accessibilityLabel="SOS buttons. Swipe left or right to change mode."
+          >
+            <View style={[styles.page, { width: pagerWidth }]}>
+              <PressHoldButton
+                variant="alarm"
+                wordmark="SOS"
+                title={drillMode ? "Test Loud Drill" : "Loud Alarm"}
+                subtitle="Hold 1.5s • Siren"
+                accessibilityLabel={
+                  drillMode
+                    ? "Start Test Loud Alarm Drill. Practice only, no responder alert."
+                    : "Start Loud Alarm and SOS. Plays the siren and shares your location."
+                }
+                reducedMotion={reducedMotion}
+                disabled={starting}
+                size={buttonSize}
+                onComplete={() => handleComplete("alarm")}
+              />
+            </View>
+            <View style={[styles.page, { width: pagerWidth }]}>
+              <PressHoldButton
+                variant="silent"
+                wordmark="SOS"
+                title={drillMode ? "Test Silent Drill" : "Silent SOS"}
+                subtitle="Hold 1.5s • Quiet"
+                accessibilityLabel={
+                  drillMode
+                    ? "Start Test Silent Drill. Practice only, no responder alert."
+                    : "Start Silent SOS. Shares your location quietly."
+                }
+                reducedMotion={reducedMotion}
+                disabled={starting}
+                size={buttonSize}
+                onComplete={() => handleComplete("silent")}
+              />
+            </View>
+          </ScrollView>
         ) : null}
       </View>
 
-      <Text style={styles.shortcutHeading}>More help</Text>
-      <View style={styles.shortcuts}>
-        <ShortcutButton
-          label="Call & Text"
-          hint="Hotlines"
-          accessibilityLabel="Open Call and Text shortcuts"
-          onPress={onOpenContacts}
-          disabled={starting}
-        />
-        <ShortcutButton
-          label="SOS Buddy"
-          hint="Ask a question"
-          accessibilityLabel="Open SOS Buddy safety chat"
-          onPress={onOpenChat}
-          disabled={starting}
-        />
-        <ShortcutButton
-          label="Settings"
-          hint="Theme & account"
-          accessibilityLabel="Open settings for appearance, account, and contacts"
-          onPress={onOpenSettings}
-          disabled={starting}
-        />
-      </View>
-
-      <Text style={styles.footer}>
-        This is non-emergency demo software for a school project. It is not connected to 911, PNP, or
-        any rescue service. No app can silently call 911 for you.
-      </Text>
-    </ScrollView>
+      {!keyboardVisible ? (
+        <View style={styles.footer}>
+          <View style={styles.dots} accessibilityRole="tablist">
+            {[0, 1].map((index) => (
+              <Pressable
+                key={index}
+                onPress={() => goToPage(index)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: page === index }}
+                accessibilityLabel={
+                  index === 0
+                    ? "Show page 1 of 2: Loud Alarm SOS"
+                    : "Show page 2 of 2: Silent SOS"
+                }
+                hitSlop={10}
+                style={styles.dotHit}
+              >
+                <View style={[styles.dot, page === index ? styles.dotActive : null]} />
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.hint} accessibilityLiveRegion="polite">
+            {page === 0 ? "Swipe for Silent SOS" : "Swipe back for Loud Alarm"}
+          </Text>
+        </View>
+      ) : null}
+    </Screen>
   );
 }
 
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
     content: {
-      padding: spacing.lg,
-      paddingBottom: spacing.xl * 2,
+      paddingBottom: 72,
     },
     header: {
-      marginBottom: spacing.lg,
+      marginBottom: spacing.md,
     },
     title: {
-      fontSize: theme.font(26),
+      fontSize: theme.font(24),
       fontWeight: "900",
       color: theme.colors.text,
       letterSpacing: -0.3,
     },
-    subtitle: {
-      fontSize: theme.font(14),
+    greeting: {
+      fontSize: theme.font(15),
       color: theme.colors.muted,
-      marginTop: 3,
-      lineHeight: theme.font(19),
+      marginTop: 2,
+      lineHeight: theme.font(20),
     },
-    card: {
-      borderRadius: radius.md,
-      padding: spacing.md,
-      marginBottom: spacing.md,
+    drillChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "flex-start",
+      gap: spacing.sm,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.pill,
       borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
+      backgroundColor: theme.colors.glass,
+      shadowColor: theme.colors.shadow,
+      shadowOpacity: 1,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 2,
     },
-    warningCard: {
-      backgroundColor: theme.colors.warningBg,
-      borderColor: theme.colors.warningBorder,
+    drillChipOn: {
+      borderWidth: 2,
+      borderColor: theme.colors.drill,
+      backgroundColor: theme.colors.drillBg,
     },
-    warningTitle: {
+    drillDot: {
+      width: 14,
+      height: 14,
+      borderRadius: 7,
+      borderWidth: 2,
+      borderColor: theme.colors.muted,
+      backgroundColor: "transparent",
+    },
+    drillDotOn: {
+      borderColor: theme.colors.drill,
+      backgroundColor: theme.colors.drill,
+    },
+    drillChipText: {
+      fontSize: theme.font(13),
+      fontWeight: "800",
+      color: theme.colors.text,
+    },
+    drillChipTextOn: {
+      color: theme.colors.drillText,
+      letterSpacing: 0.6,
+    },
+    drillWarning: {
+      fontSize: theme.font(12),
+      fontWeight: "700",
+      color: theme.colors.drillText,
+      marginTop: spacing.xs,
+    },
+    pressed: {
+      opacity: 0.78,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    noticeCard: {
+      marginTop: spacing.md,
+    },
+    noticeTitle: {
       fontSize: theme.font(14),
       fontWeight: "800",
       color: theme.colors.warningText,
       marginBottom: 2,
     },
-    warningText: {
+    noticeText: {
       color: theme.colors.warningText,
       fontSize: theme.font(13),
       lineHeight: theme.font(18),
     },
     errorCard: {
-      backgroundColor: theme.colors.errorBg,
       borderColor: theme.colors.errorBorder,
     },
     errorText: {
@@ -213,10 +314,12 @@ const createStyles = (theme: Theme) =>
     dismissButton: {
       alignSelf: "flex-start",
       marginTop: spacing.sm,
-      paddingVertical: 4,
-      paddingHorizontal: spacing.sm,
-      borderRadius: radius.sm,
-      backgroundColor: theme.colors.card,
+      paddingVertical: 6,
+      paddingHorizontal: spacing.md,
+      minHeight: 36,
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      backgroundColor: theme.colors.inputBg,
       borderWidth: 1,
       borderColor: theme.colors.errorBorder,
     },
@@ -225,71 +328,49 @@ const createStyles = (theme: Theme) =>
       fontWeight: "700",
       fontSize: theme.font(13),
     },
-    drillCard: {
-      backgroundColor: theme.colors.drillBg,
-      borderColor: theme.colors.drillBorder,
-      marginBottom: spacing.lg,
+    pagerWrap: {
+      flex: 1,
+      minHeight: 180,
+      justifyContent: "center",
+      marginTop: spacing.sm,
     },
-    drillToggleRow: {
+    page: {
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: spacing.md,
+    },
+    footer: {
+      alignItems: "center",
+      paddingTop: spacing.sm,
+    },
+    dots: {
       flexDirection: "row",
       alignItems: "center",
-      gap: spacing.sm,
-      minHeight: 32,
     },
-    checkbox: {
-      width: 24,
-      height: 24,
-      borderRadius: 6,
-      borderWidth: 2,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.card,
+    dotHit: {
+      minWidth: 44,
+      minHeight: 44,
       alignItems: "center",
       justifyContent: "center",
     },
-    checkboxOn: {
-      backgroundColor: theme.colors.drill,
-      borderColor: theme.colors.drill,
+    dot: {
+      width: 10,
+      height: 10,
+      borderRadius: radius.pill,
+      backgroundColor: theme.colors.hairline,
+      borderWidth: 1,
+      borderColor: theme.colors.muted,
     },
-    checkmark: {
-      color: theme.colors.onAccent,
-      fontSize: theme.font(15),
-      fontWeight: "900",
-      lineHeight: theme.font(18),
+    dotActive: {
+      width: 26,
+      backgroundColor: theme.colors.text,
+      borderColor: theme.colors.text,
     },
-    drillToggleText: {
-      flex: 1,
-      fontSize: theme.font(14),
-      fontWeight: "800",
-      color: theme.colors.drillText,
-      lineHeight: theme.font(19),
-    },
-    drillWarning: {
-      marginTop: spacing.sm,
-      fontSize: theme.font(13),
+    hint: {
+      fontSize: theme.font(12),
       fontWeight: "700",
-      color: theme.colors.drillText,
-      lineHeight: theme.font(18),
-    },
-    shortcutHeading: {
-      fontSize: theme.font(12),
-      fontWeight: "800",
-      letterSpacing: 0.7,
-      textTransform: "uppercase",
-      color: theme.colors.faint,
-      marginBottom: spacing.sm,
-    },
-    shortcuts: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    sosButton: {
-      marginBottom: spacing.md,
-    },
-    footer: {
-      fontSize: theme.font(12),
-      color: theme.colors.faint,
-      textAlign: "center",
-      lineHeight: theme.font(17),
-      marginTop: spacing.xl,
+      color: theme.colors.muted,
+      letterSpacing: 0.4,
+      marginTop: 2,
     },
   });

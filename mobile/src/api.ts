@@ -1,6 +1,8 @@
 // Typed API client for the Anti-Bullying SOS backend.
 // Every call handles network errors, timeouts and non-2xx responses.
 
+import { Platform } from "react-native";
+
 import { getDeviceId } from "./storage";
 import type {
   ChatRequest,
@@ -9,6 +11,7 @@ import type {
   IdentityInfo,
   IdentitySubmitRequest,
   Incident,
+  IncidentStatusResponse,
   LocationUpdateResponse,
   NearbyPlace,
   ResolveResponse,
@@ -22,14 +25,21 @@ const DEFAULT_TIMEOUT_MS = 8000;
 
 const rawApiUrl = process.env.EXPO_PUBLIC_API_URL;
 
+// In the hosted web preview the app and the API share one origin, so relative
+// paths keep working even when the preview host name changes.
+const webLocation = (globalThis as { location?: { hostname: string; origin: string } }).location;
+const isPreviewWeb =
+  Platform.OS === "web" &&
+  Boolean(webLocation) &&
+  /\.(freebuff\.site|agent37\.app)$/.test(webLocation?.hostname ?? "");
+
 /** Base URL of the backend. Set EXPO_PUBLIC_API_URL in mobile/.env. */
-export const API_URL: string = (rawApiUrl && rawApiUrl.trim() ? rawApiUrl.trim() : DEFAULT_API_URL).replace(
-  /\/+$/,
-  ""
-);
+export const API_URL: string = (
+  isPreviewWeb ? (webLocation?.origin ?? "") : rawApiUrl && rawApiUrl.trim() ? rawApiUrl.trim() : DEFAULT_API_URL
+).replace(/\/+$/, "");
 
 /** False when EXPO_PUBLIC_API_URL is missing, so the UI can warn the student. */
-export const IS_API_URL_CONFIGURED: boolean = Boolean(rawApiUrl && rawApiUrl.trim());
+export const IS_API_URL_CONFIGURED: boolean = isPreviewWeb || Boolean(rawApiUrl && rawApiUrl.trim());
 
 export class ApiError extends Error {
   /** HTTP status code, or null when the server could not be reached at all. */
@@ -219,6 +229,28 @@ export async function getIncident(incidentId: string): Promise<Incident> {
     throw new ApiError("The server sent an unexpected response.", null, false, null);
   }
   return data as unknown as Incident;
+}
+
+/** GET /sos/{id}/status?resolve_token=... - acknowledgement and point count. */
+export async function getIncidentStatus(
+  incidentId: string,
+  resolveToken: string
+): Promise<IncidentStatusResponse> {
+  const data = await request<unknown>(
+    `/sos/${encodeURIComponent(incidentId)}/status?resolve_token=${encodeURIComponent(resolveToken)}`,
+    { method: "GET", timeoutMs: 6000 }
+  );
+  if (!isRecord(data) || typeof data.acknowledged_at !== "string" && data.acknowledged_at !== null) {
+    throw new ApiError("The server sent an unexpected response.", null, false, null);
+  }
+  return {
+    incident_id: assertStringField(data, "incident_id"),
+    status: data.status === "RESOLVED" ? "RESOLVED" : "ACTIVE",
+    acknowledged_at: typeof data.acknowledged_at === "string" ? data.acknowledged_at : null,
+    acknowledged_by: typeof data.acknowledged_by === "string" ? data.acknowledged_by : null,
+    points_recorded: typeof data.points_recorded === "number" ? data.points_recorded : 0,
+    last_location_at: typeof data.last_location_at === "string" ? data.last_location_at : null,
+  };
 }
 
 /** GET /health - quick connectivity check. */

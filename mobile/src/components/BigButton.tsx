@@ -1,11 +1,11 @@
-// Large, thumb-friendly button used for SOS and shortcut actions.
+// Large, thumb-friendly glass-aware button used for actions.
 
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { useTheme, useThemedStyles } from "../ThemeContext";
 import { radius, spacing, type Theme } from "../theme";
 
-export type BigButtonVariant = "silent" | "alarm" | "neutral" | "outline";
+export type BigButtonVariant = "silent" | "alarm" | "neutral" | "outline" | "calm";
 
 interface BigButtonProps {
   label: string;
@@ -29,12 +29,16 @@ function backgroundFor(theme: Theme, variant: BigButtonVariant): string {
     case "neutral":
       return c.neutral;
     case "outline":
-      return c.card;
+      return c.glassStrong;
+    case "calm":
+      return c.calmBg;
   }
 }
 
 function textColorFor(theme: Theme, variant: BigButtonVariant): string {
-  return variant === "outline" ? theme.colors.text : theme.colors.onAccent;
+  if (variant === "outline") return theme.colors.text;
+  if (variant === "calm") return theme.colors.calmText;
+  return theme.colors.onAccent;
 }
 
 export function BigButton({
@@ -50,7 +54,7 @@ export function BigButton({
 }: BigButtonProps) {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const isOutline = variant === "outline";
+  const isLightSurface = variant === "outline" || variant === "calm";
   return (
     <Pressable
       onPress={onPress}
@@ -63,7 +67,7 @@ export function BigButton({
         styles.base,
         compact ? styles.compact : styles.large,
         { backgroundColor: backgroundFor(theme, variant) },
-        isOutline ? styles.outline : null,
+        isLightSurface ? styles.lightSurface : styles.solidSurface,
         pressed && !disabled ? styles.pressed : null,
         disabled ? styles.disabled : null,
         style,
@@ -80,7 +84,14 @@ export function BigButton({
           <Text
             style={[
               styles.sublabel,
-              { color: isOutline ? theme.colors.muted : theme.colors.onAccentMuted },
+              {
+                color:
+                  variant === "calm"
+                    ? theme.colors.muted
+                    : isLightSurface
+                      ? theme.colors.muted
+                      : theme.colors.onAccentMuted,
+              },
             ]}
             maxFontSizeMultiplier={1.3}
           >
@@ -101,20 +112,34 @@ const createStyles = (theme: Theme) =>
       alignItems: "center",
     },
     large: {
-      minHeight: 76,
+      minHeight: 64,
       paddingVertical: spacing.lg,
     },
     compact: {
-      minHeight: 56,
+      minHeight: 48,
       paddingVertical: spacing.md,
-      paddingHorizontal: spacing.sm,
+      paddingHorizontal: spacing.md,
     },
-    outline: {
-      borderWidth: 1.5,
-      borderColor: theme.colors.border,
+    lightSurface: {
+      borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
+      shadowColor: theme.colors.shadow,
+      shadowOpacity: 1,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 2,
+    },
+    solidSurface: {
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.18)",
+      shadowColor: theme.colors.shadow,
+      shadowOpacity: 1,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 5,
     },
     pressed: {
-      opacity: 0.85,
+      opacity: 0.88,
       transform: [{ scale: 0.99 }],
     },
     disabled: {

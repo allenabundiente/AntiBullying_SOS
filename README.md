@@ -24,7 +24,7 @@ A working prototype with two parts plus a responder dashboard:
 │   ├── .env.example
 │   └── sos.db               # created on first run (ignored by git)
 ├── mobile/
-│   ├── App.tsx              # screen switching, persistent demo banner
+│   ├── App.tsx              # login gate, screen switching, logout, floating menu
 │   ├── app.json             # Expo config, plugins, permissions
 │   ├── .env.example         # EXPO_PUBLIC_API_URL
 │   ├── assets/siren.mp3     # bundled placeholder siren loop
@@ -32,9 +32,9 @@ A working prototype with two parts plus a responder dashboard:
 │   └── src/
 │       ├── api.ts           # typed API client (timeouts, error handling)
 │       ├── types.ts, theme.ts, location.ts, storage.ts
-│       ├── hooks/           # useSOS, useAlarm, useSettings
-│       ├── components/      # Banner, BigButton, PinField, HandoffSection, SettingsForm
-│       └── screens/         # HomeScreen, ActiveScreen, SetupScreen, SettingsScreen
+│       ├── hooks/           # useSOS, useAlarm, useSettings, useReducedMotion, useKeyboardVisible
+│       ├── components/      # Glass, PressHoldButton, FloatingNav, ConfirmDialog, Collapsible, StatusView, Banner, BigButton, ...
+│       └── screens/         # LoginScreen, HomeScreen, ActiveScreen, ChatScreen, ContactsScreen, SettingsScreen, SetupScreen
 └── README.md
 ```
 
@@ -242,11 +242,39 @@ First run asks for a **PIN** (4–8 digits, chosen by the student), a **display 
 contact**, the **campus security** number, and the **barangay/tanod desk** number. Everything is
 stored in `expo-secure-store` and can be edited later from **Settings**.
 
-**Home and pages.** The Home screen puts the two SOS buttons first: **Silent SOS** and **Loud
-Alarm + SOS**. Below them is the test drill toggle and a **More help** row with three shortcut
-cards: **Call & Text** (911, PNP 117, campus security, barangay desk, and SMS to trusted contact),
-**SOS Buddy** (safety chat), and **Settings** (appearance, test account, profile, and contacts).
-Call and SMS buttons stay in view on the active SOS screen.
+**Login gate and log out.** On first run, and again after log out, the app shows the login screen
+(test student account, or manual setup). **Log out** lives in **Settings → Account** and in the
+floating menu. It asks for confirmation, warns when an SOS is active, stops location tracking and
+the siren, clears the profile, PIN, and session token from this phone, and returns to login. Android
+Back cannot reopen protected screens after log out.
+
+**Home and pages.** The Home screen shows only the short greeting, the **Test drill** chip, and a
+two-page SOS control. Page 1 has one big circular **Loud Alarm** SOS button. Swipe sideways (or tap
+the page dots) for page 2, a calm, dim **Silent SOS** button. Both need a 1.5-second press-and-hold
+with a progress ring, so one wrong tap or a swipe never starts an SOS. A **floating pill** at the
+bottom center looks like a phone camera cutout (48 px touch target). Tap it for a glass menu:
+**Call & Text**, **SOS Buddy**, **Settings**, and **Log out**. Tap outside or Back to close it. The
+pill hides while the keyboard is open and sits above the gesture bar. During an active SOS,
+**Call 911** and **Cancel SOS** stay visible in a bottom dock outside the menu.
+
+**Active SOS screen.** Shows a discreet status line in Silent mode (no large red elements), the
+incident ID, address, last location sent, points sent, and **Responder acknowledged** (polled every
+10 seconds). It shows **Connection lost** when the server cannot be reached. **Cancel SOS** asks for
+confirmation, then checks the PIN. If a responder closes the SOS, the screen says so and stops
+tracking.
+
+**SOS Buddy.** Chat bubbles, quick-question chips, a typing indicator, retry on failure, and an
+input pinned above the keyboard. **Call for help** stays visible at the bottom. The first visit
+shows the full warning and privacy note; later visits show a short version.
+
+**Settings.** Collapsible groups: **Appearance** (theme, text size, colors), **Profile** (label and
+student ID), **Contacts** (trusted contact, campus, barangay), and **Account** (SOS PIN, test
+account sign-in, and **Log out**).
+
+**Look and feel.** Frosted glass cards use `expo-blur` on phones and CSS `backdrop-filter` on web,
+with a solid translucent fallback. Text and SOS controls stay high contrast in Light and Dark. All
+screens center content at up to 720 px on tablet and desktop, respect safe areas, and honor the
+phone's reduce-motion setting.
 
 **Appearance.** Open **Settings → Appearance** to change:
 
@@ -274,21 +302,30 @@ real royalty-free siren, replace `assets/siren.mp3` with your file (same name).
 
 Open `http://<LAN-IP>:8000/dashboard` (or `http://localhost:8000/dashboard`) on a laptop or phone.
 Sign in with the responder account from `backend/.env`. The token is kept in the browser tab
-(`sessionStorage`); **Sign out** clears it and removes all incident data from the screen. Then the
-dashboard polls `GET /sos/active` every 5 seconds and shows:
+(`sessionStorage`). **Sign out** in the header asks for confirmation, clears the token, removes all
+incident data from the screen, and returns to the login form. Then the dashboard polls
+`GET /sos/active` every 5 seconds and shows:
 
-- one marker per active incident (pulsing **red** = loud alarm, **amber** = silent SOS),
-- a polyline of the breadcrumb trail,
-- a side list with incident ID, mode, user label, address, time since start, point count, and an
-  **Open in OSM** link,
+- pulsing markers labeled with the student's name: **red** = loud alarm, **amber** = silent SOS,
+  **blue** = test drill. The **Colors** selector applies the same Standard / Red-green safe /
+  Blue-yellow safe palettes as the app, and each badge also shows the mode in words. The dashboard
+  follows the system light or dark theme.
+- on wide screens, the incident list is a left sidebar and the map fills the rest. On narrow
+  screens, the map sits on top and the incident list is a draggable bottom sheet.
+- tapping a card or a marker selects both and centers the map. All active pings fit on the first
+  load; later 5-second refreshes do not move the map.
+- cards show name, type, short address with **More/Less**, elapsed time (`1d 3h`), started
+  (`3m ago`), last location update with a **Stale location** flag after 60 seconds, point count, and
+  **Acknowledge** and **Resolve** buttons. Acknowledge writes `acknowledged_at`; Resolve asks for
+  confirmation and closes the SOS (`POST /sos/{id}/responder-resolve`).
+- the connection pill says **Live** or **Connection lost** (never Live when the server stops
+  answering).
 - an ID line on each card (not attached / pending review / verified / rejected). For a pending ID,
   responders see only the ID type and last 4 characters, and can press **ID verified** or **Reject ID**.
-- a blue dashed **DRILL - NO ALERT** badge, marker, and trail for test drills. Drills never send
-  Telegram/ntfy alerts.
+- a dashed **DRILL** badge, marker, and trail for test drills. Drills never send Telegram/ntfy alerts.
 
-It plays **no sound** and has no resolve button (resolution needs the student's PIN). On narrow
-screens the map sits above the list. Tiles and Leaflet come from public CDNs, so the dashboard
-needs internet access for the map; the incident list and polling still work without it.
+It plays **no sound**. Tiles and Leaflet come from public CDNs, so the dashboard needs internet
+access for the map; the incident list and polling still work without it.
 
 ## 5. API reference
 
@@ -298,11 +335,14 @@ needs internet access for the map; the incident list and polling still work with
 | `POST` | `/auth/student-login` | Student sign-in with a seeded test account. Body `{username, pin}`. Returns `{access_token, token_type, expires_in, role: "student", profile: {username, display_name, label, student_id, trusted_contact, campus_security, barangay_desk}}`. Wrong login → `401`; same rate limit. |
 | `POST` | `/chat` | Public, rate-limited (12/min per device ID + IP). Body `{message (2-500 chars), lat?, lng?}`. Returns `{reply, mode: "gemini"\|"guide", emergency, nearby: [...], disclaimer}`. Not stored. `nearby` lists up to 5 OpenStreetMap police stations within 3 km when `lat`/`lng` are sent. |
 | `POST` | `/sos/start` | Body `{user_label, mode: "silent"\|"alarm", lat, lng, pin, is_drill?}`. Creates an incident, hashes the PIN, reverse-geocodes, returns `{incident_id, status, address, maps_link, resolve_token}`. `pin` must be 4–8 digits. The plain `resolve_token` is shown only in this response. Unless `is_drill: true`, notifies Telegram/ntfy. A drill is stored with `is_drill: true` and sends **no** start or resolve alerts; the dashboard shows it with a blue **DRILL - NO ALERT** badge. Rate-limited to 5/min per app install (`X-Device-ID` header) plus IP; clients without a device ID fall back to a per-IP limit (`429` + `Retry-After`). |
-| `POST` | `/sos/{id}/location` | Body `{lat, lng, accuracy}`. Appends a breadcrumb only while the incident is `ACTIVE` (`409` otherwise, `404` if unknown). |
+| `POST` | `/sos/{id}/location` | Body `{lat, lng, accuracy}`. Appends a breadcrumb only while the incident is `ACTIVE` (`409` otherwise, `404` if unknown). Returns `{ok, points_recorded}`. |
+| `GET` | `/sos/{id}/status?resolve_token=...` | Student status poll. Returns `{incident_id, status, acknowledged_at, acknowledged_by, points_recorded, last_location_at}`. Wrong or cleared token → `403`. |
+| `POST` | `/sos/{id}/acknowledge` | Responder marks an active incident as seen. Returns the incident with `acknowledged_at` and `acknowledged_by`. **Needs a responder Bearer token.** |
+| `POST` | `/sos/{id}/responder-resolve` | Responder closes an active incident from the dashboard (no student PIN needed). Returns `{incident_id, status, resolved_at}`; `409` if already resolved. **Needs a responder Bearer token.** |
 | `POST` | `/sos/{id}/resolve` | Body `{pin, resolve_token}`. Checks the token hash and the PIN bcrypt hash, sets `RESOLVED`, clears the token, notifies. Wrong token → `403` "Invalid request" (no PIN attempt counted). Wrong PIN → `403` "Invalid PIN"; 5 wrong PINs → `423` lockout for 60 s (`Retry-After`). |
 | `POST` | `/sos/{id}/identity` | Body `{id_type: "student_id"\|"school_id"\|"other", id_reference, consent: true, resolve_token, provider?}`. Attaches an optional ID to an active incident. Returns `{status, provider, id_type, reference_masked, submitted_at, reviewed_at}`. Only the last 4 characters are stored; the full value is never saved or logged. Requires `consent: true` and the correct `resolve_token`. `409` if an ID is already pending or verified. |
 | `POST` | `/sos/{id}/identity/review` | Body `{decision: "verified"\|"rejected"}`. Responder review of a pending ID on the dashboard (`409` if nothing is pending). **Needs a responder Bearer token.** |
-| `GET` | `/sos/active` | Active incidents with full breadcrumb trail, identity status, and `is_drill`. **Needs a responder Bearer token.** |
+| `GET` | `/sos/active` | Active incidents with full breadcrumb trail, identity status, `is_drill`, and acknowledgement fields. **Needs a responder Bearer token.** |
 | `GET` | `/sos/{id}` | One incident (includes breadcrumbs and identity status). **Needs a responder Bearer token.** |
 | `GET` | `/health` | `{status, time, database, identity_provider, face_match}`. Public. |
 | `GET` | `/dashboard` | Responder dashboard HTML. |
@@ -324,8 +364,11 @@ numbers are restricted by RA 11055. Do not enter a PhilSys number in this protot
 ## 6. Privacy and data protection (RA 10173 awareness)
 
 - **Breadcrumb auto-deletion:** breadcrumbs older than 24 hours are deleted automatically. The
-  purge runs at startup and every 15 minutes (`BREADCRUMB_RETENTION_HOURS`, default 24). Resolved
-  incidents older than the same window are deleted too; active incidents are kept until resolved.
+  purge runs at startup and every 15 minutes (`BREADCRUMB_RETENTION_HOURS`, default 24). For an
+  active incident, the newest point is kept so responders still see the last known position; that
+  is why an old active incident shows one point with a **Stale location** flag instead of
+  "0 points". Resolved incidents older than the same window are deleted too; active incidents are
+  kept until resolved.
 - **Hashing:** PINs are stored only as bcrypt hashes. The PIN is never returned or logged.
 - **Minimal exposure:** API responses contain no PIN, PIN hash, resolve token, or full ID number.
 - **Chat privacy:** chat messages are sent to the backend for one answer and are not saved in
@@ -446,8 +489,8 @@ numbers are restricted by RA 11055. Do not enter a PhilSys number in this protot
   when the audio mode allows it, which `expo-audio` handles through the config plugin in a
   development build; test on your target phones.
 - **Alert delivery is best effort.** Telegram and ntfy are third-party services and need internet.
-  There is no delivery guarantee, no acknowledgement from responders, and no escalation if nobody
-  answers.
+  There is no delivery guarantee and no escalation if nobody answers. Responders can acknowledge
+  or resolve from the dashboard, but there is no push notification to the student's phone.
 - **SOS Buddy chat is guidance only.** It can be wrong, especially the free Gemini tier. It is not
   a counselor, does not diagnose bullying, and cannot call anyone. It has no conversation memory
   on the server (each question is separate). Built-in guide replies match keywords, so a question
@@ -523,9 +566,36 @@ Applied from the follow-up list:
   `src/theme.ts`). Home puts the SOS buttons first and adds shortcut cards for Call & Text, SOS
   Buddy, and Settings; call and SMS shortcuts moved to the new **Call & Text** page.
 
-Not applied in this version: real-device test build, responder acknowledgement and escalation,
- SOS before
- setup, app disguise and open-PIN lock, post-resolve incident records, push notifications, school
- scoping, QR setup, PIN hashing on the phone (the plain PIN is needed to start a server-side SOS),
- hosting, background location, localization, stale-location checks, and load tests. Each stays in
- the limitations and next steps above.
+Added in the glass UI update:
+
+- Shared design tokens (`mobile/src/theme.ts`) and shared components (`Glass`, `PressHoldButton`,
+  `FloatingNav`, `ConfirmDialog`, `Collapsible`, `StatusView`). Frosted glass cards use `expo-blur`
+  on phones and CSS `backdrop-filter` on web, with a solid translucent fallback. `expo-linear-gradient`
+  and `react-native-svg` (progress ring) were added.
+- Student login gate and full log out (Settings → Account, floating menu, and active SOS warning).
+  The profile, PIN, student session token, and in-memory session are cleared; tracking and the
+  siren stop; Back cannot reopen protected screens.
+- Home pager: circular Loud Alarm button on page 1, calm Silent SOS button on page 2, 1.5-second
+  press-and-hold with a progress ring, tappable page dots, swipe hint, and a glass Test drill chip.
+- Floating camera-cutout menu pill at bottom center with Call & Text, SOS Buddy, Settings, and
+  Log out. It hides while the keyboard is open and respects the gesture area.
+- Active SOS: responder acknowledgement, points sent, Connection lost state, discreet Silent mode,
+  and Cancel with confirmation. Call 911 and Cancel SOS stay visible in a bottom dock.
+- SOS Buddy: chat bubbles, quick chips, typing indicator, retry on failure, pinned input, persistent
+  Call for help button, and a shortened warning after the first view.
+- Settings: collapsible Appearance, Profile, Contacts, and Account groups.
+- Responder dashboard: glass style, light/dark, palette selector, sidebar on wide screens and
+  draggable incident sheet on narrow screens, labeled pulsing markers, selection sync with map
+  centering, fit-all only on first load, short address toggle, `1d 3h` durations, stale location
+  flag, Connection lost pill, Acknowledge and Resolve actions, and confirm before Sign out.
+- New backend endpoints `/sos/{id}/acknowledge`, `/sos/{id}/responder-resolve`, and
+  `/sos/{id}/status`; acknowledgement columns migrated automatically.
+- Fixed "0 points": the 24-hour privacy purge deleted all breadcrumbs of active incidents that
+  were older than a day, leaving them at zero. The purge now keeps the newest point of each active
+  incident and restores one from the incident row when none exist. The mobile app does send a point
+  at start and every 15 seconds; `points_recorded` and the dashboard count match that trail.
+
+Not applied in this version: real-device test build, push notifications, escalation, SOS before
+login, app disguise and open-PIN lock, post-resolve incident records, school scoping, QR setup, PIN
+hashing on the phone (the plain PIN is needed to start a server-side SOS), hosting, background
+location, localization, and load tests. Each stays in the limitations and next steps above.

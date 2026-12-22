@@ -1,4 +1,4 @@
-// Shared page header with an optional back button.
+// Shared glass page header with an optional back button.
 
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -10,9 +10,10 @@ interface PageHeaderProps {
   subtitle?: string;
   onBack?: () => void;
   backLabel?: string;
+  right?: React.ReactNode;
 }
 
-export function PageHeader({ title, subtitle, onBack, backLabel = "Back" }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, onBack, backLabel = "Back", right }: PageHeaderProps) {
   const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.row}>
@@ -22,13 +23,14 @@ export function PageHeader({ title, subtitle, onBack, backLabel = "Back" }: Page
         </Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
+      {right}
       {onBack ? (
         <Pressable
           onPress={onBack}
           accessibilityRole="button"
           accessibilityLabel={`${backLabel}, go back`}
           hitSlop={8}
-          style={({ pressed }) => [styles.backButton, pressed ? { opacity: 0.7 } : null]}
+          style={({ pressed }) => [styles.backButton, pressed ? { opacity: 0.72 } : null]}
         >
           <Text style={styles.backButtonText}>{backLabel}</Text>
         </Pressable>
@@ -44,9 +46,11 @@ const createStyles = (theme: Theme) =>
       alignItems: "center",
       marginBottom: spacing.lg,
       gap: spacing.sm,
+      flexWrap: "wrap",
     },
     text: {
       flex: 1,
+      minWidth: 160,
     },
     title: {
       fontSize: theme.font(26),
@@ -63,11 +67,18 @@ const createStyles = (theme: Theme) =>
     backButton: {
       paddingHorizontal: spacing.md,
       minHeight: 44,
+      minWidth: 64,
       justifyContent: "center",
-      borderRadius: radius.sm,
-      borderWidth: 1.5,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.card,
+      alignItems: "center",
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
+      backgroundColor: theme.colors.glass,
+      shadowColor: theme.colors.shadow,
+      shadowOpacity: 1,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 2,
     },
     backButtonText: {
       fontSize: theme.font(14),

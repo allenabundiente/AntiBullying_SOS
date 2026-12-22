@@ -52,6 +52,8 @@ export interface SosController {
   start: (mode: SosMode, isDrill?: boolean) => Promise<StartResult>;
   resolve: (pin: string) => Promise<ResolveResult>;
   dismissNotice: () => void;
+  /** Stop tracking and the alarm at once (used on log out). */
+  stopTrackingNow: () => void;
 }
 
 interface QueuedPoint extends GeoPoint {
@@ -409,5 +411,10 @@ export function useSOS(settings: UserSettings | null): SosController {
     };
   }, [alarm, stopTracking]);
 
-  return { phase, incident, notice, start, resolve, dismissNotice };
+  const stopTrackingNow = useCallback((): void => {
+    stopAll();
+    setNotice(null);
+  }, [setNotice, stopAll]);
+
+  return { phase, incident, notice, start, resolve, dismissNotice, stopTrackingNow };
 }

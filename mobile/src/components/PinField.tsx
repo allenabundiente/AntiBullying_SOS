@@ -49,10 +49,10 @@ export function PinField({
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
     input: {
-      borderWidth: 1.5,
-      borderColor: theme.colors.border,
+      borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
       borderRadius: radius.md,
-      backgroundColor: theme.colors.card,
+      backgroundColor: theme.colors.inputBg,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
       fontSize: theme.font(20),

@@ -20,6 +20,7 @@ from sqlalchemy import (
     create_engine,
     delete,
     event,
+    select,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
@@ -72,6 +73,9 @@ class Incident(Base):
     identity_reference_masked: Mapped[str | None] = mapped_column(String(64), nullable=True)
     identity_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     identity_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Responder acknowledgement from the dashboard.
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
     breadcrumbs: Mapped[list["Breadcrumb"]] = relationship(
         back_populates="incident",
@@ -152,6 +156,8 @@ def init_db() -> None:
         "identity_submitted_at": "DATETIME",
         "identity_reviewed_at": "DATETIME",
         "is_drill": "BOOLEAN NOT NULL DEFAULT 0",
+        "acknowledged_at": "DATETIME",
+        "acknowledged_by": "VARCHAR(80)",
     }
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
@@ -163,6 +169,14 @@ def init_db() -> None:
                     except OperationalError:
                         # Another process added the column at the same moment.
                         pass
+            # Older rows (for example from an early seed run) may have no
+            # breadcrumb at all, so the dashboard showed "0 points". Give each
+            # incident its initial position as the first point.
+            connection.exec_driver_sql(
+                "INSERT INTO breadcrumbs (incident_id, lat, lng, accuracy, created_at) "
+                "SELECT i.id, i.lat, i.lng, NULL, i.created_at FROM incidents i "
+                "WHERE NOT EXISTS (SELECT 1 FROM breadcrumbs b WHERE b.incident_id = i.id)"
+            )
 
 
 def purge_expired_data(session: Session, retention_hours: float) -> dict[str, int]:
@@ -174,7 +188,48 @@ def purge_expired_data(session: Session, retention_hours: float) -> dict[str, in
     """
     cutoff = utcnow() - timedelta(hours=retention_hours)
 
-    old_points = session.execute(delete(Breadcrumb).where(Breadcrumb.created_at < cutoff))
+    # Active incidents are never removed. Keep their newest location point so
+    # responders still see the last known position; older points of resolved
+    # incidents are deleted as usual.
+    active_ids = [
+        row[0]
+        for row in session.execute(select(Incident.id).where(Incident.status == "ACTIVE"))
+    ]
+    keep_ids: list[int] = []
+    for incident_id in active_ids:
+        newest = session.execute(
+            select(Breadcrumb.id)
+            .where(Breadcrumb.incident_id == incident_id)
+            .order_by(Breadcrumb.created_at.desc(), Breadcrumb.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if newest is not None:
+            keep_ids.append(newest)
+
+    delete_old = delete(Breadcrumb).where(Breadcrumb.created_at < cutoff)
+    if keep_ids:
+        delete_old = delete_old.where(Breadcrumb.id.notin_(keep_ids))
+    old_points = session.execute(delete_old)
+
+    # An active incident whose points were all purged (for example from an
+    # older database) still gets its start position back as one point.
+    for incident in session.execute(
+        select(Incident).where(Incident.status == "ACTIVE")
+    ).scalars():
+        has_point = session.execute(
+            select(Breadcrumb.id).where(Breadcrumb.incident_id == incident.id).limit(1)
+        ).first()
+        if has_point is None:
+            session.add(
+                Breadcrumb(
+                    incident_id=incident.id,
+                    lat=incident.lat,
+                    lng=incident.lng,
+                    accuracy=None,
+                    created_at=incident.created_at,
+                )
+            )
+
     # Resolved incidents are removed after the same window; active incidents are
     # never removed, even if they are older than the window.
     old_resolved = session.execute(

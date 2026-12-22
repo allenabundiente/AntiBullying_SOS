@@ -87,7 +87,7 @@ function OptionRow({ selected, label, description, onPress, swatches }: OptionRo
   );
 }
 
-export function AppearanceControls() {
+export function AppearanceControls({ hideHeading = false }: { hideHeading?: boolean } = {}) {
   const { appearance, theme, setAppearance } = useTheme();
   const styles = useThemedStyles(createStyles);
 
@@ -97,9 +97,11 @@ export function AppearanceControls() {
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.heading} accessibilityRole="header">
-        Appearance
-      </Text>
+      {!hideHeading ? (
+        <Text style={styles.heading} accessibilityRole="header">
+          Appearance
+        </Text>
+      ) : null}
       <Text style={styles.help}>Changes apply at once. They are saved on this phone only.</Text>
 
       <Text style={styles.groupTitle}>Theme</Text>
@@ -158,7 +160,7 @@ export function AppearanceControls() {
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
     wrap: {
-      marginBottom: spacing.xl,
+      marginBottom: spacing.sm,
     },
     heading: {
       fontSize: theme.font(20),
@@ -190,13 +192,14 @@ const createStyles = (theme: Theme) =>
       gap: spacing.sm,
       padding: spacing.md,
       borderRadius: radius.md,
-      borderWidth: 2,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.card,
+      borderWidth: 1,
+      borderColor: theme.colors.glassBorder,
+      backgroundColor: theme.colors.inputBg,
     },
     optionSelected: {
+      borderWidth: 2,
       borderColor: theme.colors.text,
-      backgroundColor: theme.colors.background,
+      backgroundColor: theme.colors.glassStrong,
     },
     radio: {
       width: 22,
@@ -253,9 +256,9 @@ const createStyles = (theme: Theme) =>
       marginTop: spacing.sm,
       padding: spacing.md,
       borderRadius: radius.md,
-      backgroundColor: theme.colors.card,
+      backgroundColor: theme.colors.glassStrong,
       borderWidth: 1,
-      borderColor: theme.colors.border,
+      borderColor: theme.colors.glassBorder,
     },
     previewLabel: {
       fontSize: theme.font(11),

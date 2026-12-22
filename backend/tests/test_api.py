@@ -240,6 +240,48 @@ def run() -> None:
         check("active list has identity", active[0]["identity"]["status"] == "pending")
         one = client.get(f"/sos/{incident_id}", headers=auth)
         check("get incident with login 200", one.status_code == 200 and one.json()["incident_id"] == incident_id)
+        check("incident counts start point and update", len(one.json()["breadcrumbs"]) == 2)
+
+        # Student status poll: acknowledgement, point count, and token check.
+        res = client.get(f"/sos/{incident_id}/status", params={"resolve_token": "wrong-token-1234567890"})
+        check("status wrong token 403", res.status_code == 403)
+        res = client.get(f"/sos/{incident_id}/status", params={"resolve_token": resolve_token})
+        check("status 200", res.status_code == 200)
+        status_body = res.json()
+        check(
+            "status before ack",
+            status_body["acknowledged_at"] is None and status_body["points_recorded"] == 2,
+        )
+
+        # Responder acknowledge: needs login, sets the timestamp once.
+        res = client.post(f"/sos/{incident_id}/acknowledge")
+        check("acknowledge needs login", res.status_code == 401)
+        res = client.post(f"/sos/{incident_id}/acknowledge", headers=auth)
+        check("acknowledge 200", res.status_code == 200)
+        acked = res.json()
+        check(
+            "acknowledge saved",
+            bool(acked["acknowledged_at"]) and acked["acknowledged_by"] == "responder",
+        )
+        res = client.get(f"/sos/{incident_id}/status", params={"resolve_token": resolve_token})
+        check("status shows ack", bool(res.json()["acknowledged_at"]))
+
+        # Responder resolve closes an incident without the student PIN.
+        res = client.post(
+            "/sos/start", json=start_payload(label="Responder Close"), headers={"X-Device-ID": "device-ack-5555"}
+        )
+        other_id = res.json()["incident_id"]
+        other_token = res.json()["resolve_token"]
+        res = client.post(f"/sos/{other_id}/responder-resolve")
+        check("responder resolve needs login", res.status_code == 401)
+        res = client.post(f"/sos/{other_id}/responder-resolve", headers=auth)
+        check("responder resolve 200", res.status_code == 200 and res.json()["status"] == "RESOLVED")
+        res = client.get(f"/sos/{other_id}/status", params={"resolve_token": other_token})
+        check("status after resolve rejects cleared token", res.status_code == 403)
+        active_ids = [item["incident_id"] for item in client.get("/sos/active", headers=auth).json()]
+        check("resolved incident leaves active list", other_id not in active_ids)
+        res = client.post(f"/sos/{other_id}/responder-resolve", headers=auth)
+        check("responder resolve twice 409", res.status_code == 409)
 
         res = client.post(f"/sos/{incident_id}/identity/review", json={"decision": "verified"})
         check("identity review needs login", res.status_code == 401)

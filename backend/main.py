@@ -349,8 +349,21 @@ class IncidentOut(BaseModel):
     lng: float
     created_at: str
     resolved_at: str | None
+    acknowledged_at: str | None
+    acknowledged_by: str | None
     breadcrumbs: list[BreadcrumbOut]
     identity: IdentityOut
+
+
+class IncidentStatusOut(BaseModel):
+    """Small status reply for the student's Active SOS screen."""
+
+    incident_id: str
+    status: Literal["ACTIVE", "RESOLVED"]
+    acknowledged_at: str | None
+    acknowledged_by: str | None
+    points_recorded: int
+    last_location_at: str | None
 
 
 class HealthResponse(BaseModel):
@@ -385,6 +398,8 @@ def incident_to_out(incident: db.Incident, include_breadcrumbs: bool = True) -> 
         lng=incident.lng,
         created_at=db.iso_utc(incident.created_at) or "",
         resolved_at=db.iso_utc(incident.resolved_at),
+        acknowledged_at=db.iso_utc(incident.acknowledged_at),
+        acknowledged_by=incident.acknowledged_by,
         breadcrumbs=points,
         identity=identity_out(incident),
     )
@@ -891,3 +906,82 @@ def get_incident(incident_id: str, session: SessionDep, _responder: ResponderDep
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     return incident_to_out(incident)
+
+
+@app.get("/sos/{incident_id}/status", response_model=IncidentStatusOut)
+def get_incident_status(incident_id: str, resolve_token: str, session: SessionDep) -> IncidentStatusOut:
+    """Student status poll: acknowledgement, point count, and last location time."""
+    incident = session.execute(
+        select(db.Incident)
+        .where(db.Incident.id == incident_id)
+        .options(selectinload(db.Incident.breadcrumbs))
+    ).scalar_one_or_none()
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if not resolve_token_matches(incident, resolve_token):
+        raise HTTPException(status_code=403, detail="Invalid request")
+    points = incident.breadcrumbs
+    return IncidentStatusOut(
+        incident_id=incident.id,
+        status="RESOLVED" if incident.status == "RESOLVED" else "ACTIVE",
+        acknowledged_at=db.iso_utc(incident.acknowledged_at),
+        acknowledged_by=incident.acknowledged_by,
+        points_recorded=len(points),
+        last_location_at=db.iso_utc(points[-1].created_at) if points else None,
+    )
+
+
+@app.post("/sos/{incident_id}/acknowledge", response_model=IncidentOut)
+def acknowledge_incident(
+    incident_id: str, session: SessionDep, responder: ResponderDep
+) -> IncidentOut:
+    """Responder marks an active incident as seen on the dashboard."""
+    incident = session.execute(
+        select(db.Incident)
+        .where(db.Incident.id == incident_id)
+        .options(selectinload(db.Incident.breadcrumbs))
+    ).scalar_one_or_none()
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if incident.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Incident is not active")
+    if incident.acknowledged_at is None:
+        incident.acknowledged_at = db.utcnow()
+        incident.acknowledged_by = str(responder.get("sub") or "responder")[:80]
+        session.commit()
+        logger.info("Incident acknowledged: id=%s by=%s", incident.id, incident.acknowledged_by)
+    return incident_to_out(incident)
+
+
+@app.post("/sos/{incident_id}/responder-resolve", response_model=ResolveResponse)
+async def responder_resolve_incident(
+    incident_id: str, session: SessionDep, _responder: ResponderDep
+) -> ResolveResponse:
+    """Responder closes an active incident from the dashboard (no PIN needed)."""
+    incident = session.get(db.Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if incident.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Incident is already resolved")
+    now = db.utcnow()
+    incident.status = "RESOLVED"
+    incident.resolved_at = now
+    incident.failed_attempts = 0
+    incident.locked_until = None
+    incident.resolve_token_hash = None
+    session.commit()
+    logger.info(
+        "SOS resolved by responder: id=%s%s",
+        incident.id,
+        " (test drill, no alert)" if incident.is_drill else "",
+    )
+    resolved_at = db.iso_utc(now) or ""
+    if not incident.is_drill:
+        shown_user = "[hidden - see dashboard]" if REDACT_LABELS else incident.user_label
+        text_out = (
+            f"[SOS RESOLVED] ID: {incident.id}\n"
+            f"User: {shown_user}\n"
+            f"Resolved at: {resolved_at} (by responder)"
+        )
+        await notify_all(text_out, title="SOS Resolved", priority="default", tags="white_check_mark")
+    return ResolveResponse(incident_id=incident.id, status="RESOLVED", resolved_at=resolved_at)

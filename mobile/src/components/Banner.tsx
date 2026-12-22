@@ -9,9 +9,11 @@ export function Banner() {
   const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.banner} accessibilityRole="text" accessibilityLabel="Non-Emergency Demo Software">
-      <Text style={styles.text} maxFontSizeMultiplier={1.3}>
-        NON-EMERGENCY DEMO SOFTWARE
-      </Text>
+      <View style={styles.chip}>
+        <Text style={styles.text} maxFontSizeMultiplier={1.3}>
+          NON-EMERGENCY DEMO SOFTWARE
+        </Text>
+      </View>
     </View>
   );
 }
@@ -24,6 +26,11 @@ const createStyles = (theme: Theme) =>
       paddingHorizontal: spacing.md,
       borderBottomWidth: 1,
       borderBottomColor: theme.colors.bannerBorder,
+      alignItems: "center",
+    },
+    chip: {
+      alignItems: "center",
+      justifyContent: "center",
     },
     text: {
       color: theme.colors.bannerText,

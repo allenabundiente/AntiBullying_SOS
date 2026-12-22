@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { loadSettings, saveSettings } from "../storage";
+import { clearSettings, loadSettings, saveSettings } from "../storage";
 import type { UserSettings } from "../types";
 
 export interface SettingsState {
   settings: UserSettings | null;
   loading: boolean;
   save: (next: UserSettings) => Promise<void>;
+  /** Clear the profile on this phone and in memory (log out). */
+  clear: () => Promise<void>;
 }
 
 export function useSettings(): SettingsState {
@@ -34,5 +36,10 @@ export function useSettings(): SettingsState {
     setSettings(next);
   }, []);
 
-  return { settings, loading, save };
+  const clear = useCallback(async (): Promise<void> => {
+    await clearSettings();
+    setSettings(null);
+  }, []);
+
+  return { settings, loading, save, clear };
 }
